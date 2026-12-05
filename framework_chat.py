@@ -24,7 +24,8 @@ def open_session():
     sys.path.insert(0, str(FRAMEWORK))
     from dotenv import load_dotenv
 
-    load_dotenv(FRAMEWORK / ".env")
+    load_dotenv(ROOT / ".env", override=False)
+    load_dotenv(FRAMEWORK / ".env", override=False)
     provider = os.getenv("DESKTOPMINA_PROVIDER", "openai").strip().lower()
     if provider not in KEY_NAMES:
         return None, "bad_provider"

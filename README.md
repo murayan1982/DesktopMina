@@ -35,7 +35,9 @@ python -m venv .venv
 | `gemini` | `GEMINI_API_KEY` | `google-genai==1.70.0` |
 | `grok` | `XAI_API_KEY` | `openai==2.31.0` |
 
-FW の案内に沿って、使用する API キーを `vendor\ai-character-framework-6.0.0\.env` または起動元の環境変数に設定します。`.env` には `DESKTOPMINA_PROVIDER` と、必要に応じて `DESKTOPMINA_MODEL` も設定できます。モデル未指定時は FW が選んだ既定モデルを使用します。環境変数は `.env` より優先されます。
+`build.ps1` がある DesktopMina ルートに `.env` ファイルを作り、使用するプロバイダーの API キーを設定します。OpenAI の場合は `OPENAI_API_KEY` を設定してください。`.env` は Git 管理対象外です。
+
+設定は、起動元の環境変数、DesktopMina ルートの `.env`、`vendor\ai-character-framework-6.0.0\.env` の順に優先されます。ルートの `.env` には `DESKTOPMINA_PROVIDER` と、必要に応じて `DESKTOPMINA_MODEL` も設定できます。モデル未指定時は FW が選んだ既定モデルを使用します。
 
 別の Python を使用する場合は、起動元の環境変数 `DESKTOPMINA_PYTHON` に `python.exe` のフルパスを設定してください。未指定時は `.venv\Scripts\python.exe`、続いて `PATH` 上の `python.exe` を使います。起動元の環境変数を変更した場合は DesktopMina を起動し直してください。
 

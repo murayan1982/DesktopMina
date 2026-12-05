@@ -100,11 +100,11 @@ internal sealed class FrameworkChat : IDisposable
             case "python_missing": message = "Python を起動できません。Python 3.10 以上の .venv または DESKTOPMINA_PYTHON を設定してください。"; break;
             case "python_version": message = "Python 3.10 以上を設定して再送してください。"; break;
             case "dependencies_missing": message = "Python の会話用ライブラリが不足しています。README のプロバイダー別手順で導入して再送してください。"; break;
-            case "key_openai": message = "OPENAI_API_KEY が未設定です。FW の .env に設定して再送してください。"; break;
-            case "key_gemini": message = "GEMINI_API_KEY が未設定です。FW の .env に設定して再送してください。"; break;
-            case "key_grok": message = "XAI_API_KEY が未設定です。FW の .env に設定して再送してください。"; break;
+            case "key_openai": message = "OPENAI_API_KEY が未設定です。DesktopMina ルートの .env に設定して再送してください。"; break;
+            case "key_gemini": message = "GEMINI_API_KEY が未設定です。DesktopMina ルートの .env に設定して再送してください。"; break;
+            case "key_grok": message = "XAI_API_KEY が未設定です。DesktopMina ルートの .env に設定して再送してください。"; break;
             case "bad_provider": message = "DESKTOPMINA_PROVIDER に openai、gemini、grok のいずれかを設定してください。"; break;
-            case "authentication_required": message = "認証に失敗しました。FW の .env の API キーと利用権限を確認して再送してください。"; break;
+            case "authentication_required": message = "認証に失敗しました。DesktopMina ルートの .env の API キーと利用権限を確認して再送してください。"; break;
             case "rate_limited": message = "利用制限に達しました。プロバイダーの使用量を確認し、時間をおいて再送してください。"; break;
             case "configuration_missing": message = "会話の設定に不備があります。FW とミナの設定ファイルを確認して再送してください。"; break;
             case "timeout": message = "応答が時間内に届きませんでした。接続状況を確認して再送してください。"; break;
