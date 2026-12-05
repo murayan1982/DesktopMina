@@ -1,10 +1,12 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 internal static class DesktopMina
 {
@@ -15,7 +17,9 @@ internal static class DesktopMina
         try
         {
             var imagePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets", "mina.png");
-            app.Run(new MascotWindow(LoadImage(imagePath)));
+            var reactionPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets", "mina_reaction.png");
+            var reaction = File.Exists(reactionPath) ? LoadImage(reactionPath) : null;
+            app.Run(new MascotWindow(LoadImage(imagePath), reaction));
         }
         catch (Exception error)
         {
@@ -37,9 +41,19 @@ internal static class DesktopMina
 
 internal sealed class MascotWindow : Window
 {
+    private static readonly TimeSpan MaximumClickDuration = TimeSpan.FromMilliseconds(500);
+
+    private readonly Image image;
+    private readonly BitmapSource normalArtwork;
+    private readonly BitmapSource reactionArtwork;
+    private readonly DispatcherTimer reactionTimer;
+    private readonly Stopwatch pressDuration = new Stopwatch();
+    private Point? pressPosition;
+    private Point pressWindowPosition;
+    private bool dragging;
     private ChatWindow chat;
 
-    public MascotWindow(BitmapSource artwork)
+    public MascotWindow(BitmapSource artwork, BitmapSource reaction)
     {
         Title = "DesktopMina";
         WindowStyle = WindowStyle.None;
@@ -60,8 +74,23 @@ internal sealed class MascotWindow : Window
         Left = workArea.Right - Width - margin;
         Top = workArea.Bottom - Height - margin;
 
-        Content = new Image { Source = artwork, Stretch = Stretch.Fill };
-        MouseLeftButtonDown += MoveMascot;
+        normalArtwork = artwork;
+        reactionArtwork = reaction;
+        image = new Image { Source = normalArtwork, Stretch = Stretch.Fill };
+        Content = image;
+
+        reactionTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        reactionTimer.Tick += delegate
+        {
+            reactionTimer.Stop();
+            image.Source = normalArtwork;
+        };
+        Closed += delegate { reactionTimer.Stop(); };
+
+        MouseLeftButtonDown += BeginPress;
+        MouseMove += DragIfMoved;
+        MouseLeftButtonUp += EndPress;
+        LostMouseCapture += delegate { pressPosition = null; };
         LocationChanged += delegate { if (chat != null) chat.PlaceBeside(this); };
 
         var talk = new MenuItem { Header = "話しかける" };
@@ -87,9 +116,52 @@ internal sealed class MascotWindow : Window
         chat.Show();
     }
 
-    private void MoveMascot(object sender, MouseButtonEventArgs e)
+    private void BeginPress(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
-        DragMove();
+        if (!CaptureMouse())
+            return;
+
+        pressPosition = PointToScreen(e.GetPosition(this));
+        pressWindowPosition = new Point(Left, Top);
+        dragging = false;
+        pressDuration.Restart();
+    }
+
+    private void DragIfMoved(object sender, MouseEventArgs e)
+    {
+        if (pressPosition.HasValue && e.LeftButton == MouseButtonState.Pressed)
+            UpdateDrag(e.GetPosition(this));
+    }
+
+    private void EndPress(object sender, MouseButtonEventArgs e)
+    {
+        if (!pressPosition.HasValue)
+            return;
+
+        e.Handled = true;
+        var shortPress = pressDuration.Elapsed <= MaximumClickDuration;
+        UpdateDrag(e.GetPosition(this));
+        pressPosition = null;
+        ReleaseMouseCapture();
+        if (dragging || !shortPress || reactionArtwork == null)
+            return;
+
+        image.Source = reactionArtwork;
+        reactionTimer.Stop();
+        reactionTimer.Start();
+    }
+
+    private void UpdateDrag(Point position)
+    {
+        var screenOffset = PointToScreen(position) - pressPosition.Value;
+        var offset = PresentationSource.FromVisual(this).CompositionTarget.TransformFromDevice.Transform(screenOffset);
+        if (!dragging && Math.Abs(offset.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(offset.Y) < SystemParameters.MinimumVerticalDragDistance)
+            return;
+
+        dragging = true;
+        Left = pressWindowPosition.X + offset.X;
+        Top = pressWindowPosition.Y + offset.Y;
     }
 }

@@ -25,3 +25,11 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'assets\mina.png') -Destination $assets -Force
+
+$reaction = Join-Path $PSScriptRoot 'assets\mina_reaction.png'
+$builtReaction = Join-Path $assets 'mina_reaction.png'
+if (Test-Path -LiteralPath $reaction -PathType Leaf) {
+    Copy-Item -LiteralPath $reaction -Destination $builtReaction -Force
+} elseif (Test-Path -LiteralPath $builtReaction -PathType Leaf) {
+    Remove-Item -LiteralPath $builtReaction -Force
+}
