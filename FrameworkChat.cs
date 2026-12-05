@@ -50,7 +50,7 @@ internal sealed class FrameworkChat : IDisposable
         catch (FormatException) { return Error("bridge_failed"); }
     }
 
-    private static async Task<string> ExchangeAsync(Process process, string message)
+    internal static async Task<string> ExchangeAsync(Process process, string message)
     {
         try
         {
@@ -63,7 +63,7 @@ internal sealed class FrameworkChat : IDisposable
         catch (InvalidOperationException) { return null; }
     }
 
-    private static Process StartWorker()
+    internal static Process StartWorker(string voiceDirectory = null)
     {
         var python = Environment.GetEnvironmentVariable("DESKTOPMINA_PYTHON");
         if (String.IsNullOrWhiteSpace(python))
@@ -75,7 +75,7 @@ internal sealed class FrameworkChat : IDisposable
         var startInfo = new ProcessStartInfo
         {
             FileName = python,
-            Arguments = "-I -B -u \"" + Bridge + "\"",
+            Arguments = "-I -B -u \"" + Bridge + "\"" + (voiceDirectory == null ? "" : " --voice"),
             WorkingDirectory = ProjectRoot,
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -83,6 +83,8 @@ internal sealed class FrameworkChat : IDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
+        if (voiceDirectory != null)
+            startInfo.EnvironmentVariables["DESKTOPMINA_VOICE_REQUEST_DIR"] = voiceDirectory;
         var process = Process.Start(startInfo);
         process.BeginErrorReadLine();
         return process;
@@ -119,6 +121,11 @@ internal sealed class FrameworkChat : IDisposable
     {
         var process = worker;
         worker = null;
+        StopWorker(process);
+    }
+
+    internal static void StopWorker(Process process)
+    {
         if (process == null)
             return;
 

@@ -41,6 +41,20 @@ python -m venv .venv
 
 別の Python を使用する場合は、起動元の環境変数 `DESKTOPMINA_PYTHON` に `python.exe` のフルパスを設定してください。未指定時は `.venv\Scripts\python.exe`、続いて `PATH` 上の `python.exe` を使います。起動元の環境変数を変更した場合は DesktopMina を起動し直してください。
 
+### 読み上げの設定
+
+ElevenLabs の読み上げを使う場合は、同じ Python 環境に `elevenlabs==2.41.0` を導入し、DesktopMina ルートの `.env` に以下を設定します。`VOICE_MASTER` の `id` は使用する ElevenLabs の音声 ID に差し替えてください。
+
+```dotenv
+FRAMEWORK_VOICE_OUTPUT_REAL_TTS=1
+FRAMEWORK_VOICE_OUTPUT_PROVIDER=elevenlabs
+FRAMEWORK_VOICE_OUTPUT_ALLOW_PROVIDER_EXECUTION=1
+ELEVENLABS_API_KEY=your_elevenlabs_api_key_here
+VOICE_MASTER=[{"id":"your_voice_id_here","name":"Mina"}]
+```
+
+読み上げると、選んだミナの返信本文がクラウド TTS の ElevenLabs に送信されます。自動再生がオンの場合は、新しく届いたミナの返信本文が送信されます。ログを開くだけで音声生成は始まりません。
+
 ## 操作
 
 - 起動すると、ミナがプライマリ画面の作業領域の右下に表示されます。
@@ -50,6 +64,8 @@ python -m venv .venv
 - 送信後は小窓に「返事を考え中…」が表示され、考え顔の素材があればミナの表情も切り替わります。左クリックの笑顔が終わると、その時点の応答状況に合った表情に戻ります。
 - 応答待ちでもミナを移動したり、小窓を閉じたりできます。閉じるとその会話は終了し、次に開いた小窓から新しく会話を始められます。
 - エラーが表示された場合は、小窓の案内に従って設定を確認し、再送できます。
+- 最新の返信は「ミナ」欄の ▶ で再生し、「停止」で生成や再生を止められます。別の返信の ▶ を押すと、その返信に切り替わります。「自動再生」は小窓を開いたときはオフです。
+- 「ログ」を開くと最新のやり取りが表示され、過去のミナの返信も個別に読み上げられます。履歴は `%LOCALAPPDATA%\DesktopMina\history.json` に保存され、「全履歴を消去」から確認付きで削除できます。
 - ミナの絵を右クリックし、「終了」を選ぶとアプリが閉じます。
 
 ## 立ち絵

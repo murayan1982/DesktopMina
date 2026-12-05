@@ -13,19 +13,29 @@ FRAMEWORK = ROOT / "vendor" / "ai-character-framework-6.0.0"
 KEY_NAMES = {"openai": "OPENAI_API_KEY", "gemini": "GEMINI_API_KEY", "grok": "XAI_API_KEY"}
 
 
-def open_session():
+def load_framework():
     if sys.version_info < (3, 10):
-        return None, "python_version"
+        return "python_version"
     if not (FRAMEWORK / "framework" / "__init__.py").is_file():
-        return None, "framework_missing"
-    if not (ROOT / "characters" / "mina" / "system.txt").is_file():
-        return None, "configuration_missing"
+        return "framework_missing"
 
     sys.path.insert(0, str(FRAMEWORK))
     from dotenv import load_dotenv
 
     load_dotenv(ROOT / ".env", override=False)
     load_dotenv(FRAMEWORK / ".env", override=False)
+    from framework import __version__
+
+    return None if __version__ == "6.0.0" else "framework_version"
+
+
+def open_session():
+    error = load_framework()
+    if error:
+        return None, error
+    if not (ROOT / "characters" / "mina" / "system.txt").is_file():
+        return None, "configuration_missing"
+
     provider = os.getenv("DESKTOPMINA_PROVIDER", "openai").strip().lower()
     if provider not in KEY_NAMES:
         return None, "bad_provider"
@@ -33,10 +43,8 @@ def open_session():
     if not key or key == "your_" + KEY_NAMES[provider].lower() + "_here":
         return None, "key_" + provider
 
-    from framework import FacadeError, __version__, create_text_chat_session
+    from framework import FacadeError, create_text_chat_session
 
-    if __version__ != "6.0.0":
-        return None, "framework_version"
     try:
         return create_text_chat_session(
             preset="text_chat",
@@ -47,6 +55,38 @@ def open_session():
         ), None
     except (FacadeError, ValueError):
         return None, "configuration_missing"
+
+
+def synthesize(text):
+    error = load_framework()
+    if error:
+        return error
+
+    from framework import VoiceOutputRequest, create_voice_output_session
+
+    # FW owns synthesis. The host passes an empty directory dedicated to this request.
+    with create_voice_output_session(
+        project_root=FRAMEWORK,
+        default_voice_profile_id="gentle_mina_default",
+        artifact_dir=Path(os.environ["DESKTOPMINA_VOICE_REQUEST_DIR"]),
+    ) as session:
+        result = session.speak(VoiceOutputRequest(
+            text=text, voice_profile_id="gentle_mina_default", requested_audio_format="mp3",
+            utterance_purpose="chat_reply", language_code="ja",
+        ))
+
+    if (result.is_generated and result.audio_ready and result.audio_format == "mp3"
+            and result.audio_handoff_kind == "audio_artifact_ref"):
+        return None
+    if result.request_state in {"unavailable", "skipped"}:
+        if result.public_metadata.get("reason") == "provider_sdk_unavailable":
+            return "voice_sdk_missing"
+        return "voice_settings"
+    return "voice_failed"
+
+
+def decode_message(line):
+    return base64.b64decode(line.strip(), validate=True).decode("utf-8")
 
 
 def main():
@@ -60,6 +100,14 @@ def main():
     with open(os.devnull, "w") as discard, redirect_stdout(discard), redirect_stderr(discard):
         session = None
         try:
+            if sys.argv[1:] == ["--voice"]:
+                error = synthesize(decode_message(sys.stdin.readline()))
+                if error:
+                    respond("error", error)
+                else:
+                    respond("ok", "mp3")
+                return
+
             for line in sys.stdin:
                 if session is None:
                     session, error = open_session()
@@ -67,8 +115,7 @@ def main():
                         respond("error", error)
                         return
 
-                message = base64.b64decode(line.strip(), validate=True).decode("utf-8")
-                result = session.ask_result(message)
+                result = session.ask_result(decode_message(line))
                 if result.is_completed and result.text:
                     respond("ok", base64.b64encode(result.text.encode("utf-8")).decode("ascii"))
                 else:
