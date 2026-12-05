@@ -16,16 +16,21 @@ internal static class DesktopMina
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         try
         {
-            var imagePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets", "mina.png");
-            var reactionPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets", "mina_reaction.png");
-            var reaction = File.Exists(reactionPath) ? LoadImage(reactionPath) : null;
-            app.Run(new MascotWindow(LoadImage(imagePath), reaction));
+            var assets = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets");
+            app.Run(new MascotWindow(LoadImage(Path.Combine(assets, "mina.png")),
+                                     LoadOptionalImage(Path.Combine(assets, "mina_reaction.png")),
+                                     LoadOptionalImage(Path.Combine(assets, "mina_thinking.png"))));
         }
         catch (Exception error)
         {
             MessageBox.Show(error.Message, "DesktopMina", MessageBoxButton.OK, MessageBoxImage.Error);
             Environment.ExitCode = 1;
         }
+    }
+
+    private static BitmapSource LoadOptionalImage(string path)
+    {
+        return File.Exists(path) ? LoadImage(path) : null;
     }
 
     private static BitmapSource LoadImage(string path)
@@ -46,6 +51,7 @@ internal sealed class MascotWindow : Window
     private readonly Image image;
     private readonly BitmapSource normalArtwork;
     private readonly BitmapSource reactionArtwork;
+    private readonly BitmapSource thinkingArtwork;
     private readonly DispatcherTimer reactionTimer;
     private readonly Stopwatch pressDuration = new Stopwatch();
     private Point? pressPosition;
@@ -53,7 +59,7 @@ internal sealed class MascotWindow : Window
     private bool dragging;
     private ChatWindow chat;
 
-    public MascotWindow(BitmapSource artwork, BitmapSource reaction)
+    public MascotWindow(BitmapSource artwork, BitmapSource reaction, BitmapSource thinking)
     {
         Title = "DesktopMina";
         WindowStyle = WindowStyle.None;
@@ -76,6 +82,7 @@ internal sealed class MascotWindow : Window
 
         normalArtwork = artwork;
         reactionArtwork = reaction;
+        thinkingArtwork = thinking;
         image = new Image { Source = normalArtwork, Stretch = Stretch.Fill };
         Content = image;
 
@@ -83,7 +90,7 @@ internal sealed class MascotWindow : Window
         reactionTimer.Tick += delegate
         {
             reactionTimer.Stop();
-            image.Source = normalArtwork;
+            UpdateArtwork();
         };
         Closed += delegate { reactionTimer.Stop(); };
 
@@ -111,9 +118,38 @@ internal sealed class MascotWindow : Window
         }
 
         chat = new ChatWindow { Owner = this };
-        chat.Closed += delegate { chat = null; };
+        chat.ReplyStateChanged += OnReplyStateChanged;
+        chat.Closed += OnChatClosed;
         chat.PlaceBeside(this);
         chat.Show();
+    }
+
+    private void OnReplyStateChanged(object sender, EventArgs e)
+    {
+        if (ReferenceEquals(sender, chat))
+            UpdateArtwork();
+    }
+
+    private void OnChatClosed(object sender, EventArgs e)
+    {
+        var window = (ChatWindow)sender;
+        window.ReplyStateChanged -= OnReplyStateChanged;
+        window.Closed -= OnChatClosed;
+        if (ReferenceEquals(window, chat))
+        {
+            chat = null;
+            UpdateArtwork();
+        }
+    }
+
+    private void UpdateArtwork()
+    {
+        if (reactionTimer.IsEnabled)
+            image.Source = reactionArtwork;
+        else if (chat != null && chat.IsWaitingForReply)
+            image.Source = thinkingArtwork ?? normalArtwork;
+        else
+            image.Source = normalArtwork;
     }
 
     private void BeginPress(object sender, MouseButtonEventArgs e)
@@ -147,9 +183,9 @@ internal sealed class MascotWindow : Window
         if (dragging || !shortPress || reactionArtwork == null)
             return;
 
-        image.Source = reactionArtwork;
         reactionTimer.Stop();
         reactionTimer.Start();
+        UpdateArtwork();
     }
 
     private void UpdateDrag(Point position)

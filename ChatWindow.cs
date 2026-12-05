@@ -16,6 +16,10 @@ internal sealed class ChatWindow : Window
     private bool sending;
     private bool closed;
 
+    public event EventHandler ReplyStateChanged;
+
+    public bool IsWaitingForReply { get { return sending && !closed; } }
+
     public ChatWindow()
     {
         Title = "ミナと話す";
@@ -84,7 +88,8 @@ internal sealed class ChatWindow : Window
         sending = true;
         send.IsEnabled = false;
         input.IsReadOnly = true;
-        status.Text = "返信を待っています…";
+        status.Text = "返事を考え中…";
+        NotifyReplyStateChanged();
 
         var result = await conversation.SendAsync(message);
         if (closed)
@@ -99,7 +104,15 @@ internal sealed class ChatWindow : Window
             input.Clear();
         }
         send.IsEnabled = !String.IsNullOrWhiteSpace(input.Text);
+        NotifyReplyStateChanged();
         input.Focus();
+    }
+
+    private void NotifyReplyStateChanged()
+    {
+        var handler = ReplyStateChanged;
+        if (handler != null)
+            handler(this, EventArgs.Empty);
     }
 
     protected override void OnClosed(EventArgs e)
