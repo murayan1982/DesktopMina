@@ -1,0 +1,27 @@
+$ErrorActionPreference = 'Stop'
+
+$framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+$compiler = Join-Path $framework 'csc.exe'
+$wpf = Join-Path $framework 'WPF'
+if (-not (Test-Path -LiteralPath $compiler -PathType Leaf) -or
+    -not (Test-Path -LiteralPath (Join-Path $wpf 'PresentationFramework.dll') -PathType Leaf)) {
+    throw 'The 64-bit .NET Framework 4.x C# compiler and WPF are required.'
+}
+
+$output = Join-Path $PSScriptRoot 'bin'
+$assets = Join-Path $output 'assets'
+New-Item -ItemType Directory -Force -Path $assets | Out-Null
+
+$source = Join-Path $PSScriptRoot 'DesktopMina.cs'
+$chatWindow = Join-Path $PSScriptRoot 'ChatWindow.cs'
+$frameworkChat = Join-Path $PSScriptRoot 'FrameworkChat.cs'
+$executable = Join-Path $output 'DesktopMina.exe'
+& $compiler /nologo /target:winexe /codepage:65001 /optimize+ "/out:$executable" `
+    "/reference:$wpf\WindowsBase.dll" "/reference:$wpf\PresentationCore.dll" `
+    "/reference:$wpf\PresentationFramework.dll" "/reference:$framework\System.Xaml.dll" `
+    /reference:System.Windows.Forms.dll /reference:System.Drawing.dll $source $chatWindow $frameworkChat
+if ($LASTEXITCODE -ne 0) {
+    throw "DesktopMina build failed (exit code $LASTEXITCODE)."
+}
+
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'assets\mina.png') -Destination $assets -Force

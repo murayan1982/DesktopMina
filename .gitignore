@@ -1,0 +1,15 @@
+/bin/
+/obj/
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+/vendor/ai-character-framework-6.0.0/
+/vendor/ai-character-framework-5.5.0/
+
+# DRC artwork pending confirmation for inclusion in DesktopMina.
+/assets/mina.png
