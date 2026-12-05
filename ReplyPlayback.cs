@@ -10,23 +10,27 @@ internal sealed class ReplyPlayback : IDisposable
 {
     private sealed class Request
     {
+        public readonly Guid ReplyId;
         public readonly string Directory = Path.Combine(Path.GetTempPath(), "DesktopMina-voice-" + Guid.NewGuid().ToString("N"));
         public Process Worker;
         public MediaPlayer Player;
+
+        public Request(Guid replyId) { ReplyId = replyId; }
     }
 
     private Request current;
     public event EventHandler Changed;
     public bool IsActive { get { return current != null; } }
+    public Guid? ActiveReplyId { get { return current == null ? (Guid?)null : current.ReplyId; } }
     public string Status { get; private set; }
 
-    public async Task PlayAsync(string text)
+    public async Task PlayAsync(Guid replyId, string text)
     {
         if (String.IsNullOrWhiteSpace(text))
             return;
 
         Stop();
-        var request = new Request();
+        var request = new Request(replyId);
         current = request;
         UpdateStatus("音声を生成中…");
         try

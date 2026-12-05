@@ -17,12 +17,12 @@ internal sealed class ChatWindow : Window
     private readonly TextBox reply;
     private readonly TextBlock status;
     private readonly Button playReply;
-    private readonly Button stopAudio;
     private readonly TextBlock audioStatus;
     private readonly TextBlock historyStatus;
     private readonly CheckBox autoPlay;
     private readonly Button openBacklog;
     private BacklogWindow backlog;
+    private Guid latestReplyId;
     private bool sending;
     private bool closed;
 
@@ -40,73 +40,91 @@ internal sealed class ChatWindow : Window
         WindowStartupLocation = WindowStartupLocation.Manual;
         ResizeMode = ResizeMode.NoResize;
         Topmost = true;
+        Background = ConversationStyle.Paper;
+        Foreground = ConversationStyle.Ink;
+        FontSize = 13;
 
-        var layout = new DockPanel { Margin = new Thickness(12) };
-        var controls = new DockPanel { LastChildFill = true };
-        send = new Button { Content = "送信", Padding = new Thickness(12, 3, 12, 3), IsDefault = true };
+        var layout = new DockPanel { Margin = new Thickness(16, 12, 16, 14) };
+        var name = new TextBlock
+        {
+            Text = "ミナ", FontSize = 18, FontWeight = FontWeights.SemiBold,
+            Foreground = ConversationStyle.Accent, Margin = new Thickness(0, 0, 0, 7),
+        };
+        DockPanel.SetDock(name, Dock.Top);
+        layout.Children.Add(name);
+
+        var controls = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
+        send = ConversationStyle.Button("送信", true);
+        send.IsDefault = true;
+        send.TabIndex = 5;
         DockPanel.SetDock(send, Dock.Right);
         controls.Children.Add(send);
 
-        input = new TextBox { MaxLength = 1000, Margin = new Thickness(0, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center };
+        input = new TextBox
+        {
+            MaxLength = 1000, Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(7, 4, 7, 4),
+            VerticalContentAlignment = VerticalAlignment.Center, BorderBrush = ConversationStyle.Line, TabIndex = 4,
+        };
         AutomationProperties.SetName(input, "ミナへのメッセージ");
         controls.Children.Add(input);
-        DockPanel.SetDock(controls, Dock.Top);
+        DockPanel.SetDock(controls, Dock.Bottom);
         layout.Children.Add(controls);
 
-        status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
-        DockPanel.SetDock(status, Dock.Bottom);
-        layout.Children.Add(status);
-
-        audioStatus = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        DockPanel.SetDock(audioStatus, Dock.Bottom);
-        layout.Children.Add(audioStatus);
-
-        historyStatus = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        DockPanel.SetDock(historyStatus, Dock.Bottom);
-        layout.Children.Add(historyStatus);
+        var messages = new StackPanel();
+        status = ConversationStyle.StatusBlock();
+        audioStatus = ConversationStyle.StatusBlock();
+        historyStatus = ConversationStyle.StatusBlock();
+        messages.Children.Add(status);
+        messages.Children.Add(audioStatus);
+        messages.Children.Add(historyStatus);
+        DockPanel.SetDock(messages, Dock.Bottom);
+        layout.Children.Add(messages);
 
         var options = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
-        openBacklog = new Button { Content = "ログ", Padding = new Thickness(8, 1, 8, 1) };
+        openBacklog = ConversationStyle.Button("ログ");
+        openBacklog.TabIndex = 3;
         openBacklog.Click += OpenBacklog;
         DockPanel.SetDock(openBacklog, Dock.Right);
         options.Children.Add(openBacklog);
-        autoPlay = new CheckBox { Content = "自動再生", IsChecked = false, VerticalAlignment = VerticalAlignment.Center };
-        options.Children.Add(autoPlay);
-        DockPanel.SetDock(options, Dock.Top);
-        layout.Children.Add(options);
-
-        var replyHeader = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
-        stopAudio = new Button { Content = "停止", IsEnabled = false, Padding = new Thickness(8, 1, 8, 1) };
-        DockPanel.SetDock(stopAudio, Dock.Right);
-        replyHeader.Children.Add(stopAudio);
-        playReply = new Button { Content = "▶", IsEnabled = false, Padding = new Thickness(8, 1, 8, 1), Margin = new Thickness(0, 0, 5, 0) };
+        playReply = ConversationStyle.Button("▶ 再生");
+        playReply.IsEnabled = false;
+        playReply.TabIndex = 2;
+        playReply.MinWidth = 80;
+        playReply.Margin = new Thickness(0, 0, 7, 0);
         AutomationProperties.SetName(playReply, "最新の返信を読み上げる");
         DockPanel.SetDock(playReply, Dock.Right);
-        replyHeader.Children.Add(playReply);
-        replyHeader.Children.Add(new TextBlock { Text = "ミナ", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-        DockPanel.SetDock(replyHeader, Dock.Top);
-        layout.Children.Add(replyHeader);
+        options.Children.Add(playReply);
+        autoPlay = new CheckBox { Content = "自動再生", IsChecked = false, VerticalAlignment = VerticalAlignment.Center, TabIndex = 1 };
+        options.Children.Add(autoPlay);
+        DockPanel.SetDock(options, Dock.Bottom);
+        layout.Children.Add(options);
 
         reply = new TextBox
         {
             IsReadOnly = true,
             TextWrapping = TextWrapping.Wrap,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Margin = new Thickness(0, 4, 0, 6),
-            Padding = new Thickness(6)
+            Padding = new Thickness(12, 11, 12, 11),
+            FontSize = 16,
+            TabIndex = 0,
+            Foreground = ConversationStyle.Ink,
+            Background = ConversationStyle.Surface,
+            BorderBrush = ConversationStyle.Line,
         };
         AutomationProperties.SetName(reply, "ミナの返信");
         layout.Children.Add(reply);
-        Content = layout;
+        Content = new Border { Background = ConversationStyle.Paper, Child = layout };
 
         send.Click += SendMessage;
-        playReply.Click += async delegate { await playback.PlayAsync(reply.Text); };
-        stopAudio.Click += delegate { playback.Stop(); };
-        playback.Changed += delegate
+        playReply.Click += async delegate
         {
-            stopAudio.IsEnabled = playback.IsActive;
-            audioStatus.Text = playback.Status;
+            if (playback.IsActive)
+                playback.Stop();
+            else
+                await playback.PlayAsync(latestReplyId, reply.Text);
         };
+        playback.Changed += delegate { UpdatePlayback(); };
         send.IsEnabled = false;
         input.TextChanged += delegate { send.IsEnabled = !sending && !String.IsNullOrWhiteSpace(input.Text); };
         Loaded += delegate { input.Focus(); };
@@ -120,8 +138,8 @@ internal sealed class ChatWindow : Window
                                 toDip.Transform(new Point(screen.Right, screen.Bottom)));
 
         const double gap = 8;
-        Width = Math.Min(360, workArea.Width);
-        Height = Math.Min(295, workArea.Height);
+        Width = Math.Min(420, workArea.Width);
+        Height = Math.Min(260, workArea.Height);
         var left = mascot.Left - Width - gap;
         if (left < workArea.Left)
             left = mascot.Left + mascot.ActualWidth + gap;
@@ -139,7 +157,7 @@ internal sealed class ChatWindow : Window
         sending = true;
         send.IsEnabled = false;
         input.IsReadOnly = true;
-        status.Text = "返事を考え中…";
+        ConversationStyle.SetStatus(status, "返事を考え中…");
         NotifyReplyStateChanged();
         var turnId = Guid.NewGuid();
         SaveToHistory(turnId, false, message);
@@ -150,11 +168,13 @@ internal sealed class ChatWindow : Window
 
         sending = false;
         input.IsReadOnly = false;
-        status.Text = result.Error;
+        ConversationStyle.SetStatus(status, result.Error, true);
         if (result.Error == null)
         {
             reply.Text = result.Text;
-            playReply.IsEnabled = true;
+            reply.ScrollToHome();
+            latestReplyId = turnId;
+            UpdatePlayback();
             input.Clear();
             SaveToHistory(turnId, true, result.Text);
         }
@@ -162,12 +182,21 @@ internal sealed class ChatWindow : Window
         NotifyReplyStateChanged();
         input.Focus();
         if (result.Error == null && autoPlay.IsChecked == true)
-            await playback.PlayAsync(result.Text);
+            await playback.PlayAsync(turnId, result.Text);
+    }
+
+    private void UpdatePlayback()
+    {
+        playReply.Content = playback.IsActive ? "■ 停止" : "▶ 再生";
+        playReply.IsEnabled = playback.IsActive || !String.IsNullOrWhiteSpace(reply.Text);
+        AutomationProperties.SetName(playReply, playback.IsActive ? "読み上げを停止する" : "最新の返信を読み上げる");
+        ConversationStyle.SetStatus(audioStatus, playback.Status, !playback.IsActive);
     }
 
     private void SaveToHistory(Guid turnId, bool isReply, string text)
     {
-        historyStatus.Text = history.TryAppend(turnId, isReply, text) ? "" : "会話ログを保存できませんでした。";
+        var saved = history.TryAppend(turnId, isReply, text);
+        ConversationStyle.SetStatus(historyStatus, saved ? "" : "会話ログを保存できませんでした。", !saved);
         if (backlog != null)
             backlog.Refresh(false);
     }

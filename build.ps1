@@ -18,12 +18,13 @@ $frameworkChat = Join-Path $PSScriptRoot 'FrameworkChat.cs'
 $replyPlayback = Join-Path $PSScriptRoot 'ReplyPlayback.cs'
 $chatHistory = Join-Path $PSScriptRoot 'ChatHistory.cs'
 $backlog = Join-Path $PSScriptRoot 'BacklogWindow.cs'
+$conversationStyle = Join-Path $PSScriptRoot 'ConversationStyle.cs'
 $executable = Join-Path $output 'DesktopMina.exe'
 & $compiler /nologo /target:winexe /codepage:65001 /optimize+ "/out:$executable" `
     "/reference:$wpf\WindowsBase.dll" "/reference:$wpf\PresentationCore.dll" `
     "/reference:$wpf\PresentationFramework.dll" "/reference:$framework\System.Xaml.dll" `
     /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Runtime.Serialization.dll `
-    $source $chatWindow $frameworkChat $replyPlayback $chatHistory $backlog
+    $source $chatWindow $frameworkChat $replyPlayback $chatHistory $backlog $conversationStyle
 if ($LASTEXITCODE -ne 0) {
     throw "DesktopMina build failed (exit code $LASTEXITCODE)."
 }
