@@ -28,9 +28,10 @@ internal sealed class ChatWindow : Window
     private bool sending;
     private bool closed;
 
-    public event EventHandler ReplyStateChanged;
+    public event EventHandler ExpressionStateChanged;
 
     public bool IsWaitingForReply { get { return sending && !closed; } }
+    public bool IsPlayingReply { get { return playback.IsPlaying && !closed; } }
 
     public ChatWindow() : this(new ChatHistory(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopMina"))) { }
@@ -128,7 +129,11 @@ internal sealed class ChatWindow : Window
             else
                 await playback.PlayAsync(latestReplyId, latestReply);
         };
-        playback.Changed += delegate { UpdatePlayback(); };
+        playback.Changed += delegate
+        {
+            UpdatePlayback();
+            NotifyExpressionStateChanged();
+        };
         send.IsEnabled = false;
         input.TextChanged += delegate { send.IsEnabled = !sending && !String.IsNullOrWhiteSpace(input.Text); };
         Loaded += delegate { input.Focus(); };
@@ -162,7 +167,7 @@ internal sealed class ChatWindow : Window
         send.IsEnabled = false;
         input.IsReadOnly = true;
         ConversationStyle.SetStatus(status, "返事を考え中…");
-        NotifyReplyStateChanged();
+        NotifyExpressionStateChanged();
         var turnId = Guid.NewGuid();
         SaveToHistory(turnId, false, message);
 
@@ -183,7 +188,7 @@ internal sealed class ChatWindow : Window
             SaveToHistory(turnId, true, result.Text);
         }
         send.IsEnabled = !String.IsNullOrWhiteSpace(input.Text);
-        NotifyReplyStateChanged();
+        NotifyExpressionStateChanged();
         input.Focus();
         if (result.Error == null && autoPlay.IsChecked == true)
             await playback.PlayAsync(turnId, result.Text);
@@ -218,9 +223,9 @@ internal sealed class ChatWindow : Window
         backlog.Show();
     }
 
-    private void NotifyReplyStateChanged()
+    private void NotifyExpressionStateChanged()
     {
-        var handler = ReplyStateChanged;
+        var handler = ExpressionStateChanged;
         if (handler != null)
             handler(this, EventArgs.Empty);
     }

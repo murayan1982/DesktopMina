@@ -14,6 +14,7 @@ internal sealed class ReplyPlayback : IDisposable
         public readonly string Directory = Path.Combine(Path.GetTempPath(), "DesktopMina-voice-" + Guid.NewGuid().ToString("N"));
         public Process Worker;
         public MediaPlayer Player;
+        public bool IsPlaying;
 
         public Request(Guid replyId) { ReplyId = replyId; }
     }
@@ -21,6 +22,7 @@ internal sealed class ReplyPlayback : IDisposable
     private Request current;
     public event EventHandler Changed;
     public bool IsActive { get { return current != null; } }
+    public bool IsPlaying { get { return current != null && current.IsPlaying; } }
     public Guid? ActiveReplyId { get { return current == null ? (Guid?)null : current.ReplyId; } }
     public string Status { get; private set; }
 
@@ -85,6 +87,7 @@ internal sealed class ReplyPlayback : IDisposable
             if (ReferenceEquals(current, request))
             {
                 player.Play();
+                request.IsPlaying = true;
                 UpdateStatus("再生中…");
             }
         };

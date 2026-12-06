@@ -19,7 +19,8 @@ internal static class DesktopMina
             var assets = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets");
             app.Run(new MascotWindow(LoadImage(Path.Combine(assets, "mina.png")),
                                      LoadOptionalImage(Path.Combine(assets, "mina_reaction.png")),
-                                     LoadOptionalImage(Path.Combine(assets, "mina_thinking.png"))));
+                                     LoadOptionalImage(Path.Combine(assets, "mina_thinking.png")),
+                                     LoadOptionalImage(Path.Combine(assets, "mina_speaking.png"))));
         }
         catch (Exception error)
         {
@@ -52,6 +53,7 @@ internal sealed class MascotWindow : Window
     private readonly BitmapSource normalArtwork;
     private readonly BitmapSource reactionArtwork;
     private readonly BitmapSource thinkingArtwork;
+    private readonly BitmapSource speakingArtwork;
     private readonly DispatcherTimer reactionTimer;
     private readonly Stopwatch pressDuration = new Stopwatch();
     private Point? pressPosition;
@@ -59,7 +61,7 @@ internal sealed class MascotWindow : Window
     private bool dragging;
     private ChatWindow chat;
 
-    public MascotWindow(BitmapSource artwork, BitmapSource reaction, BitmapSource thinking)
+    public MascotWindow(BitmapSource artwork, BitmapSource reaction, BitmapSource thinking, BitmapSource speaking)
     {
         Title = "DesktopMina";
         WindowStyle = WindowStyle.None;
@@ -83,6 +85,7 @@ internal sealed class MascotWindow : Window
         normalArtwork = artwork;
         reactionArtwork = reaction;
         thinkingArtwork = thinking;
+        speakingArtwork = speaking;
         image = new Image { Source = normalArtwork, Stretch = Stretch.Fill };
         Content = image;
 
@@ -118,13 +121,13 @@ internal sealed class MascotWindow : Window
         }
 
         chat = new ChatWindow { Owner = this };
-        chat.ReplyStateChanged += OnReplyStateChanged;
+        chat.ExpressionStateChanged += OnExpressionStateChanged;
         chat.Closed += OnChatClosed;
         chat.PlaceBeside(this);
         chat.Show();
     }
 
-    private void OnReplyStateChanged(object sender, EventArgs e)
+    private void OnExpressionStateChanged(object sender, EventArgs e)
     {
         if (ReferenceEquals(sender, chat))
             UpdateArtwork();
@@ -133,7 +136,7 @@ internal sealed class MascotWindow : Window
     private void OnChatClosed(object sender, EventArgs e)
     {
         var window = (ChatWindow)sender;
-        window.ReplyStateChanged -= OnReplyStateChanged;
+        window.ExpressionStateChanged -= OnExpressionStateChanged;
         window.Closed -= OnChatClosed;
         if (ReferenceEquals(window, chat))
         {
@@ -146,6 +149,8 @@ internal sealed class MascotWindow : Window
     {
         if (reactionTimer.IsEnabled)
             image.Source = reactionArtwork;
+        else if (speakingArtwork != null && chat != null && chat.IsPlayingReply)
+            image.Source = speakingArtwork;
         else if (chat != null && chat.IsWaitingForReply)
             image.Source = thinkingArtwork ?? normalArtwork;
         else
