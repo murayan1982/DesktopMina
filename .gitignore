@@ -11,9 +11,6 @@ __pycache__/
 /vendor/ai-character-framework-6.0.0/
 /vendor/ai-character-framework-5.5.0/
 
-# DRC artwork pending confirmation for inclusion in DesktopMina.
-/assets/mina.png
+# Local expression variants excluded from distribution.
 /assets/mina_reaction.png
 /assets/mina_thinking.png
-/assets/mina_speaking.png
-/assets/mina_blink.png

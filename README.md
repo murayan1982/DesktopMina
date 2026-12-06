@@ -23,21 +23,21 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 ## 通常モードの初回導入
 
-以降の手順は、`build.ps1` がある開発ルートで行います。
+以降の手順は DesktopMina のルートで行います。ソースから使う場合は `build.ps1` があるフォルダー、通常モードの配布 ZIP を使う場合は ZIP を展開して `README.md` と `framework_chat.py` があるフォルダーです。
 
 ### 立ち絵の準備
 
-ビルド前に開発ルートに `assets` フォルダーを作り、利用条件を確認済みの透過 PNG を `assets\mina.png` として配置してください。出典と同梱条件は [立ち絵](#立ち絵) を参照してください。
+リポジトリには通常顔の `assets\mina.png`、話し顔の `assets\mina_speaking.png`、まばたきの `assets\mina_blink.png` が含まれています。ビルドすると3枚が `bin\assets` にコピーされます。通常モードの配布 ZIP でも3枚は `bin\assets` に入っています。出典と加工内容は [立ち絵](#立ち絵) を参照してください。
 
 ### Framework の入手と配置
 
 1. [AI Character Framework v6.0.0 の GitHub Releases](https://github.com/murayan1982/ai-character-framework/releases/tag/v6.0.0) から、添付ファイル `ai-character-framework_v6.0.0.zip` をダウンロードします。
-2. ZIP を展開し、`framework` フォルダーが開発ルートの `vendor\ai-character-framework-6.0.0` の直下に来るように配置します。
-3. 開発ルートから見て `vendor\ai-character-framework-6.0.0\framework\__init__.py` が存在することを確認します。Framework 本体は DesktopMina の Git 管理対象外です。
+2. ZIP を展開し、`framework` フォルダーが DesktopMina のルートの `vendor\ai-character-framework-6.0.0` の直下に来るように配置します。
+3. ルートから見て `vendor\ai-character-framework-6.0.0\framework\__init__.py` が存在することを確認します。Framework 本体は Git 管理対象外で、DesktopMina の配布 ZIP にも含まれていません。
 
 ```text
 DesktopMina/
-├── build.ps1
+├── framework_chat.py
 └── vendor/
     └── ai-character-framework-6.0.0/
         └── framework/
@@ -46,7 +46,7 @@ DesktopMina/
 
 ### Python と API キー
 
-開発ルートで `python --version` を実行し、Python 3.10 以上であることを確認してください。Python が見つからない場合はインストールしてから再度確認します。次の例は既定の OpenAI 用です。
+DesktopMina のルートで `python --version` を実行し、Python 3.10 以上であることを確認してください。Python が見つからない場合はインストールしてから再度確認します。次の例は既定の OpenAI 用です。
 
 ```powershell
 python --version
@@ -60,7 +60,7 @@ python -m venv .venv
 | `gemini` | `GEMINI_API_KEY` | `google-genai==1.70.0` |
 | `grok` | `XAI_API_KEY` | `openai==2.31.0` |
 
-VS Code で開発ルートを開き、エクスプローラーの「新しいファイル」で `build.ps1` と同じ階層に `.env` という名前で保存します。ファイル名が `.env` になっていることを確認してください。OpenAI を使う場合は次の例を記入し、`your_openai_api_key_here` を自分の API キーに差し替えます。`.env` は Git 管理対象外です。
+VS Code で DesktopMina のルートを開き、エクスプローラーの「新しいファイル」で `framework_chat.py` と同じ階層に `.env` という名前で保存します。ファイル名が `.env` になっていることを確認してください。OpenAI を使う場合は次の例を記入し、`your_openai_api_key_here` を自分の API キーに差し替えます。`.env` は Git 管理対象外です。
 
 ```dotenv
 OPENAI_API_KEY=your_openai_api_key_here
@@ -72,14 +72,14 @@ OPENAI_API_KEY=your_openai_api_key_here
 
 ### 起動と最初の送信
 
-64 ビット版 Windows の PowerShell で、開発ルートからビルドして起動します。
+通常モードの配布 ZIP を使う場合は、展開したフォルダー内にある `bin\DesktopMina.exe` をダブルクリックします。ソースから使う場合は、64 ビット版 Windows の PowerShell で開発ルートからビルドして起動します。
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 .\bin\DesktopMina.exe
 ```
 
-ビルド後は `bin\DesktopMina.exe` をダブルクリックして起動できます。実行ファイルは開発ルートの `bin` に置いてください。画像は `bin\assets\mina.png`、会話用 Framework は開発ルートの `vendor\ai-character-framework-6.0.0` から読み込みます。立ち絵を配置していれば、会話の設定前でもミナは表示されます。
+会話の設定前でもミナは表示されます。実行ファイルを `bin` に置き、画像を `bin\assets` に置いたまま起動してください。実行ファイルは `bin` の親フォルダーをルートとして、`framework_chat.py`、`characters\mina`、会話用 Framework と Python の設定を参照します。
 
 ミナを右クリックして「話しかける」を選び、小窓の入力欄に「おつかれ」と入力して「送信」を押します。返信は小窓に表示されます。音声を使う場合は [読み上げの設定](#読み上げの設定) に進んでください。
 
@@ -110,7 +110,7 @@ EXE の場所を変更するときは、DesktopMina を終了してから移動�
 通知領域のメニューから「読み上げ音量…」を選ぶと、最新の返信・バックログ・自動再生に共通の音量を 0〜100% で調整できます。再生中にも反映され、0% から上げるとその時点の再生位置から聞こえます。音量は設定画面を閉じると保存され、次回起動時に復元されます。既定値は従来どおり 50% です。
 
 - 起動すると、ミナがプライマリ画面の作業領域の右下に表示されます。
-- ミナの絵を短く左クリックすると表情が変わり、最後のクリックから約2秒で元に戻ります。
+- 笑顔の差分を配置している場合は、ミナの絵を短く左クリックすると表情が変わり、最後のクリックから約2秒で元に戻ります。
 - ミナの絵を左ドラッグすると移動します。完全に透明な部分をクリックすると、背後のウィンドウに届きます。
 - ミナの絵を右クリックし、「話しかける」を選ぶと会話の小窓が開きます。入力欄に「おつかれ」などと入力し、「送信」を押してください。
 - 送信後は小窓に「返事を考え中…」が表示され、考え顔の素材があればミナの表情も切り替わります。左クリックの笑顔が終わると、その時点の応答状況に合った表情に戻ります。
@@ -122,12 +122,12 @@ EXE の場所を変更するときは、DesktopMina を終了してから移動�
 
 ## 立ち絵
 
-ミナは『Daily Rhythm Companion（DRC）』に登場するキャラクターです。ローカル試作で使った立ち絵の出典は、DRCの `app/assets/images/characters/gentle_mina_demo.png` です。DesktopMina への同梱条件が未確認のため、この画像は Git 管理対象外です。新しい作業コピーでは、利用条件を確認済みのアルファチャンネル付き PNG を `assets\mina.png` に配置してからビルドしてください。
+ミナは『Daily Rhythm Companion（DRC）』に登場するキャラクターです。通常顔 `assets\mina.png` の出典は、DRC の `app/assets/images/characters/gentle_mina_demo.png` です。通常顔、話し顔、まばたきの3枚をリポジトリと通常モードの配布 ZIP に同梱します。
 
-表情差分の差し替え先は `assets\mina_reaction.png` です。通常の立ち絵と同じ縦横比、描画位置、余白の透過 PNG を配置して再ビルドしてください。手元の動作確認には通常の立ち絵から生成した仮の差分を使用しています。差分もローカル素材として Git 管理対象外です。差分がない場合は通常の立ち絵で起動します。
+笑顔の差し替え先は `assets\mina_reaction.png` です。通常の立ち絵と同じ縦横比、描画位置、余白の透過 PNG を配置して再ビルドしてください。手元の動作確認には通常の立ち絵から生成した仮の差分を使用しています。笑顔はローカル素材として保持し、Git と配布 ZIP の対象外です。差分がない場合は通常の立ち絵で起動します。
 
-考え顔の差し替え先は `assets\mina_thinking.png` です。通常の立ち絵に合わせた透過 PNG を配置して再ビルドしてください。考え顔もローカル素材として Git 管理対象外です。考え顔の素材がない場合は、通常の立ち絵と小窓の待機表示で動作します。
+考え顔の差し替え先は `assets\mina_thinking.png` です。通常の立ち絵に合わせた透過 PNG を配置して再ビルドしてください。考え顔もローカル素材として保持し、Git と配布 ZIP の対象外です。考え顔の素材がない場合は、通常の立ち絵と小窓の待機表示で動作します。
 
-話し顔の差し替え先は `assets\mina_speaking.png` です。通常の立ち絵と同じ縦横比、描画位置、余白の透過 PNG を配置して再ビルドしてください。話し顔はローカル素材として Git 管理対象外です。音声が再生されると口を開き、話し顔と通常顔が約180msごとに切り替わります。試作用の間隔は `DesktopMina.cs` の `MouthFrameInterval` で調整できます。左クリックの笑顔が最優先で、次に口パク、返信待ちの考え顔、通常顔が続きます。話し顔の素材がなくても読み上げは使えます。
+話し顔 `assets\mina_speaking.png` は、少し開いた口元を通常顔に合成した差分です。音声が再生されると口を開き、話し顔と通常顔が約180msごとに切り替わります。試作用の間隔は `DesktopMina.cs` の `MouthFrameInterval` で調整できます。笑顔の差分がある場合は左クリックの笑顔が最優先で、次に口パク、返信待ちの考え顔、通常顔が続きます。話し顔の素材がなくても読み上げは使えます。
 
-目を閉じた差分の配置先は `assets\mina_blink.png` です。通常顔と同じ描画位置・色味・透過の PNG を配置して再ビルドしてください。通常顔で待機中に4〜8秒のランダムな間隔で約120msだけ表示します。笑顔、返信待ち、音声再生、ドラッグ中はまばたきが止まります。素材はローカル管理で、素材がない場合は通常顔で動作します。
+まばたき `assets\mina_blink.png` は、閉じたまぶたを通常顔に合成した差分です。通常顔で待機中に4〜8秒のランダムな間隔で約120msだけ表示します。笑顔、返信待ち、音声再生、ドラッグ中はまばたきが止まります。素材がない場合は通常顔で動作します。
