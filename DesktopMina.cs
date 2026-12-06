@@ -23,14 +23,15 @@ internal static class DesktopMina
     private static extern bool DestroyIcon(IntPtr icon);
 
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
+        var demo = Array.IndexOf(args, "--demo") >= 0;
         try
         {
             using (var identity = WindowsIdentity.GetCurrent())
             {
                 bool firstInstance;
-                var instanceName = @"Local\DesktopMina.Instance." + identity.User.Value;
+                var instanceName = @"Local\DesktopMina.Instance." + (demo ? "Demo." : "") + identity.User.Value;
                 using (var instance = new Mutex(false, instanceName, out firstInstance))
                 {
                     if (!firstInstance)
@@ -39,12 +40,15 @@ internal static class DesktopMina
                     var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
                     var assets = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets");
                     var normalPath = Path.Combine(assets, "mina.png");
-                    var mascot = new MascotWindow(LoadImage(normalPath),
-                                                  LoadOptionalImage(Path.Combine(assets, "mina_reaction.png")),
-                                                  LoadOptionalImage(Path.Combine(assets, "mina_thinking.png")),
-                                                  LoadOptionalImage(Path.Combine(assets, "mina_speaking.png")),
-                                                  LoadOptionalImage(Path.Combine(assets, "mina_blink.png")));
-                    RunWithTray(app, mascot, normalPath);
+                    var localArtwork = !demo || File.Exists(normalPath);
+                    var artwork = localArtwork ? LoadImage(normalPath) : OfflineDemo.CreateArtwork();
+                    var mascot = new MascotWindow(artwork,
+                                                  localArtwork ? LoadOptionalImage(Path.Combine(assets, "mina_reaction.png")) : null,
+                                                  localArtwork ? LoadOptionalImage(Path.Combine(assets, "mina_thinking.png")) : null,
+                                                  localArtwork && !demo ? LoadOptionalImage(Path.Combine(assets, "mina_speaking.png")) : null,
+                                                  localArtwork ? LoadOptionalImage(Path.Combine(assets, "mina_blink.png")) : null,
+                                                  demo: demo);
+                    RunWithTray(app, mascot, artwork);
                 }
             }
         }
@@ -55,57 +59,63 @@ internal static class DesktopMina
         }
     }
 
-    internal static void RunWithTray(Application app, MascotWindow mascot, string normalPath)
+    internal static void RunWithTray(Application app, MascotWindow mascot, BitmapSource artwork)
     {
-        using (var icon = CreateTrayIcon(normalPath))
+        using (var icon = CreateTrayIcon(artwork))
         using (var menu = new Forms.ContextMenuStrip())
-        using (var tray = new Forms.NotifyIcon { Icon = icon, Text = "DesktopMina", ContextMenuStrip = menu })
+        using (var tray = new Forms.NotifyIcon { Icon = icon, Text = mascot.Title, ContextMenuStrip = menu })
         {
-            VolumeWindow volumeWindow = null;
             menu.Items.Add("ミナを表示", null, delegate { mascot.ShowMascot(); });
-            menu.Items.Add("読み上げ音量…", null, delegate
-            {
-                if (volumeWindow != null)
-                {
-                    volumeWindow.Activate();
-                    return;
-                }
-
-                var initialVolume = mascot.PlaybackVolume;
-                volumeWindow = new VolumeWindow(initialVolume, mascot.SetPlaybackVolume);
-                volumeWindow.Closed += delegate
-                {
-                    volumeWindow = null;
-                    if (mascot.PlaybackVolume != initialVolume)
-                        mascot.SavePlaybackVolume();
-                };
-                volumeWindow.Show();
-            });
-            var startup = new StartupShortcut(Environment.GetFolderPath(Environment.SpecialFolder.Startup),
-                                              Assembly.GetExecutingAssembly().Location);
-            var launchAtSignIn = new Forms.ToolStripMenuItem("Windowsサインイン時に起動");
-            launchAtSignIn.Click += delegate
-            {
-                try { startup.SetEnabled(!startup.IsRegistered()); }
-                catch (Exception error)
-                {
-                    MessageBox.Show("自動起動の設定を変更できませんでした。\n" + error.Message,
-                                    "DesktopMina", MessageBoxButton.OK, MessageBoxImage.Warning);
-                }
-                UpdateStartupCheck(launchAtSignIn, startup);
-            };
-            menu.Opening += delegate { UpdateStartupCheck(launchAtSignIn, startup); };
-            menu.Items.Add(launchAtSignIn);
+            if (!mascot.IsDemo)
+                AddSettingsMenu(menu, mascot);
             menu.Items.Add("終了", null, delegate { mascot.Close(); });
-            mascot.Closed += delegate
-            {
-                if (volumeWindow != null)
-                    volumeWindow.Close();
-                tray.Visible = false;
-            };
+            mascot.Closed += delegate { tray.Visible = false; };
             tray.Visible = true;
             app.Run(mascot);
         }
+    }
+
+    private static void AddSettingsMenu(Forms.ContextMenuStrip menu, MascotWindow mascot)
+    {
+        VolumeWindow volumeWindow = null;
+        menu.Items.Add("読み上げ音量…", null, delegate
+        {
+            if (volumeWindow != null)
+            {
+                volumeWindow.Activate();
+                return;
+            }
+
+            var initialVolume = mascot.PlaybackVolume;
+            volumeWindow = new VolumeWindow(initialVolume, mascot.SetPlaybackVolume);
+            volumeWindow.Closed += delegate
+            {
+                volumeWindow = null;
+                if (mascot.PlaybackVolume != initialVolume)
+                    mascot.SavePlaybackVolume();
+            };
+            volumeWindow.Show();
+        });
+        var startup = new StartupShortcut(Environment.GetFolderPath(Environment.SpecialFolder.Startup),
+                                          Assembly.GetExecutingAssembly().Location);
+        var launchAtSignIn = new Forms.ToolStripMenuItem("Windowsサインイン時に起動");
+        launchAtSignIn.Click += delegate
+        {
+            try { startup.SetEnabled(!startup.IsRegistered()); }
+            catch (Exception error)
+            {
+                MessageBox.Show("自動起動の設定を変更できませんでした。\n" + error.Message,
+                                "DesktopMina", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            UpdateStartupCheck(launchAtSignIn, startup);
+        };
+        menu.Opening += delegate { UpdateStartupCheck(launchAtSignIn, startup); };
+        menu.Items.Add(launchAtSignIn);
+        mascot.Closed += delegate
+        {
+            if (volumeWindow != null)
+                volumeWindow.Close();
+        };
     }
 
     private static void UpdateStartupCheck(Forms.ToolStripMenuItem item, StartupShortcut startup)
@@ -122,17 +132,22 @@ internal static class DesktopMina
         }
     }
 
-    private static Drawing.Icon CreateTrayIcon(string path)
+    private static Drawing.Icon CreateTrayIcon(BitmapSource artwork)
     {
         const int size = 32;
-        using (var source = new Drawing.Bitmap(path))
+        using (var stream = new MemoryStream())
         using (var thumbnail = new Drawing.Bitmap(size, size, Drawing.Imaging.PixelFormat.Format32bppArgb))
         {
-            var scale = (double)size / Math.Max(source.Width, source.Height);
-            var width = Math.Max(1, (int)Math.Round(source.Width * scale));
-            var height = Math.Max(1, (int)Math.Round(source.Height * scale));
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(artwork));
+            encoder.Save(stream);
+            stream.Position = 0;
+            using (var source = new Drawing.Bitmap(stream))
             using (var graphics = Drawing.Graphics.FromImage(thumbnail))
             {
+                var scale = (double)size / Math.Max(source.Width, source.Height);
+                var width = Math.Max(1, (int)Math.Round(source.Width * scale));
+                var height = Math.Max(1, (int)Math.Round(source.Height * scale));
                 graphics.InterpolationMode = Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
                 graphics.DrawImage(source, (size - width) / 2, (size - height) / 2, width, height);
             }
@@ -176,6 +191,7 @@ internal sealed class MascotWindow : Window
     private readonly Image image;
     private readonly MascotPosition savedPosition;
     private readonly PlaybackVolumeSettings volumeSettings;
+    private readonly ChatHistory demoHistory;
     private readonly BitmapSource normalArtwork;
     private readonly BitmapSource reactionArtwork;
     private readonly BitmapSource thinkingArtwork;
@@ -194,11 +210,12 @@ internal sealed class MascotWindow : Window
     private ChatWindow chat;
 
     public int PlaybackVolume { get; private set; }
+    public bool IsDemo { get { return demoHistory != null; } }
 
     public MascotWindow(BitmapSource artwork, BitmapSource reaction, BitmapSource thinking, BitmapSource speaking, BitmapSource blink,
-                        MascotPosition savedPosition = null, PlaybackVolumeSettings volumeSettings = null)
+                        MascotPosition savedPosition = null, PlaybackVolumeSettings volumeSettings = null, bool demo = false)
     {
-        Title = "DesktopMina";
+        Title = demo ? "DesktopMina（デモ）" : "DesktopMina";
         WindowStyle = WindowStyle.None;
         WindowStartupLocation = WindowStartupLocation.Manual;
         ResizeMode = ResizeMode.NoResize;
@@ -208,10 +225,15 @@ internal sealed class MascotWindow : Window
         Topmost = true;
         ShowActivated = false;
 
-        var settingsDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopMina");
-        this.savedPosition = savedPosition ?? new MascotPosition(Path.Combine(settingsDirectory, "position.txt"));
-        this.volumeSettings = volumeSettings ?? new PlaybackVolumeSettings(Path.Combine(settingsDirectory, "volume.txt"));
-        PlaybackVolume = this.volumeSettings.Load();
+        if (demo)
+            demoHistory = new ChatHistory();
+        else
+        {
+            var settingsDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopMina");
+            this.savedPosition = savedPosition ?? new MascotPosition(Path.Combine(settingsDirectory, "position.txt"));
+            this.volumeSettings = volumeSettings ?? new PlaybackVolumeSettings(Path.Combine(settingsDirectory, "volume.txt"));
+            PlaybackVolume = this.volumeSettings.Load();
+        }
         normalArtwork = artwork;
         reactionArtwork = reaction;
         thinkingArtwork = thinking;
@@ -313,7 +335,7 @@ internal sealed class MascotWindow : Window
     {
         string monitorId;
         Point offset;
-        if (savedPosition.TryLoad(out monitorId, out offset))
+        if (savedPosition != null && savedPosition.TryLoad(out monitorId, out offset))
         {
             foreach (var screen in Screen.AllScreens)
             {
@@ -350,6 +372,9 @@ internal sealed class MascotWindow : Window
 
     private void SavePosition(Screen screen)
     {
+        if (savedPosition == null)
+            return;
+
         var area = GetWorkArea(screen);
         savedPosition.Save(MascotPosition.GetMonitorId(screen), new Point(Left - area.Left, Top - area.Top));
     }
@@ -365,7 +390,8 @@ internal sealed class MascotWindow : Window
             return;
         }
 
-        chat = new ChatWindow { Owner = this, PlaybackVolume = PlaybackVolume };
+        chat = IsDemo ? new ChatWindow(demoHistory, demo: true) : new ChatWindow { PlaybackVolume = PlaybackVolume };
+        chat.Owner = this;
         chat.ExpressionStateChanged += OnExpressionStateChanged;
         chat.Closed += OnChatClosed;
         chat.PlaceBeside(this);

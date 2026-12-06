@@ -13,6 +13,7 @@ $assets = Join-Path $output 'assets'
 New-Item -ItemType Directory -Force -Path $assets | Out-Null
 
 $source = Join-Path $PSScriptRoot 'DesktopMina.cs'
+$offlineDemo = Join-Path $PSScriptRoot 'OfflineDemo.cs'
 $mascotPosition = Join-Path $PSScriptRoot 'MascotPosition.cs'
 $startupShortcut = Join-Path $PSScriptRoot 'StartupShortcut.cs'
 $chatWindow = Join-Path $PSScriptRoot 'ChatWindow.cs'
@@ -39,6 +40,7 @@ $compilerArguments = @(
     '/reference:System.Drawing.dll'
     '/reference:System.Runtime.Serialization.dll'
     $source
+    $offlineDemo
     $mascotPosition
     $startupShortcut
     $chatWindow
@@ -56,9 +58,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "DesktopMina build failed (exit code $LASTEXITCODE)."
 }
 
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'assets\mina.png') -Destination $assets -Force
-
-foreach ($name in 'mina_reaction.png', 'mina_thinking.png', 'mina_speaking.png', 'mina_blink.png') {
+foreach ($name in 'mina.png', 'mina_reaction.png', 'mina_thinking.png', 'mina_speaking.png', 'mina_blink.png') {
     $artwork = Join-Path (Join-Path $PSScriptRoot 'assets') $name
     $builtArtwork = Join-Path $assets $name
     if (Test-Path -LiteralPath $artwork -PathType Leaf) {

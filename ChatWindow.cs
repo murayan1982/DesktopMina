@@ -9,8 +9,8 @@ using Screen = System.Windows.Forms.Screen;
 
 internal sealed class ChatWindow : Window
 {
-    private readonly FrameworkChat conversation = new FrameworkChat();
-    private readonly ReplyPlayback playback = new ReplyPlayback();
+    private readonly FrameworkChat conversation;
+    private readonly ReplyPlayback playback;
     private readonly ChatHistory history;
     private readonly TextBox input;
     private readonly Button send;
@@ -31,16 +31,21 @@ internal sealed class ChatWindow : Window
     public event EventHandler ExpressionStateChanged;
 
     public bool IsWaitingForReply { get { return sending && !closed; } }
-    public bool IsPlayingReply { get { return playback.IsPlaying && !closed; } }
-    public int PlaybackVolume { set { playback.VolumePercent = value; } }
+    public bool IsPlayingReply { get { return playback != null && playback.IsPlaying && !closed; } }
+    public int PlaybackVolume { set { if (playback != null) playback.VolumePercent = value; } }
 
     public ChatWindow() : this(new ChatHistory(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopMina"))) { }
 
-    internal ChatWindow(ChatHistory history)
+    internal ChatWindow(ChatHistory history, bool demo = false)
     {
         this.history = history;
-        Title = "ミナと話す";
+        if (!demo)
+        {
+            conversation = new FrameworkChat();
+            playback = new ReplyPlayback();
+        }
+        Title = demo ? "ミナと話す（デモ）" : "ミナと話す";
         WindowStartupLocation = WindowStartupLocation.Manual;
         ResizeMode = ResizeMode.NoResize;
         Topmost = true;
@@ -84,22 +89,37 @@ internal sealed class ChatWindow : Window
         DockPanel.SetDock(messages, Dock.Bottom);
         layout.Children.Add(messages);
 
-        var options = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+        var options = new DockPanel { Margin = new Thickness(0, 8, 0, 0), LastChildFill = playback != null };
         openBacklog = ConversationStyle.Button("ログ");
         openBacklog.TabIndex = 3;
         openBacklog.Click += OpenBacklog;
         DockPanel.SetDock(openBacklog, Dock.Right);
         options.Children.Add(openBacklog);
-        playReply = ConversationStyle.Button("▶ 再生");
-        playReply.IsEnabled = false;
-        playReply.TabIndex = 2;
-        playReply.MinWidth = 80;
-        playReply.Margin = new Thickness(0, 0, 7, 0);
-        AutomationProperties.SetName(playReply, "最新の返信を読み上げる");
-        DockPanel.SetDock(playReply, Dock.Right);
-        options.Children.Add(playReply);
-        autoPlay = new CheckBox { Content = "自動再生", IsChecked = false, VerticalAlignment = VerticalAlignment.Center, TabIndex = 1 };
-        options.Children.Add(autoPlay);
+        if (playback != null)
+        {
+            playReply = ConversationStyle.Button("▶ 再生");
+            playReply.IsEnabled = false;
+            playReply.TabIndex = 2;
+            playReply.MinWidth = 80;
+            playReply.Margin = new Thickness(0, 0, 7, 0);
+            AutomationProperties.SetName(playReply, "最新の返信を読み上げる");
+            DockPanel.SetDock(playReply, Dock.Right);
+            options.Children.Add(playReply);
+            autoPlay = new CheckBox { Content = "自動再生", IsChecked = false, VerticalAlignment = VerticalAlignment.Center, TabIndex = 1 };
+            options.Children.Add(autoPlay);
+            playReply.Click += async delegate
+            {
+                if (playback.IsActive)
+                    playback.Stop();
+                else
+                    await playback.PlayAsync(latestReplyId, latestReply);
+            };
+            playback.Changed += delegate
+            {
+                UpdatePlayback();
+                NotifyExpressionStateChanged();
+            };
+        }
         DockPanel.SetDock(options, Dock.Bottom);
         layout.Children.Add(options);
 
@@ -123,18 +143,6 @@ internal sealed class ChatWindow : Window
         Content = new Border { Background = ConversationStyle.Paper, Child = layout };
 
         send.Click += SendMessage;
-        playReply.Click += async delegate
-        {
-            if (playback.IsActive)
-                playback.Stop();
-            else
-                await playback.PlayAsync(latestReplyId, latestReply);
-        };
-        playback.Changed += delegate
-        {
-            UpdatePlayback();
-            NotifyExpressionStateChanged();
-        };
         send.IsEnabled = false;
         input.TextChanged += delegate { send.IsEnabled = !sending && !String.IsNullOrWhiteSpace(input.Text); };
         Loaded += delegate { input.Focus(); };
@@ -172,7 +180,7 @@ internal sealed class ChatWindow : Window
         var turnId = Guid.NewGuid();
         SaveToHistory(turnId, false, message);
 
-        var result = await conversation.SendAsync(message);
+        var result = await (conversation == null ? OfflineDemo.ReplyAsync(message) : conversation.SendAsync(message));
         if (closed)
             return;
 
@@ -184,14 +192,15 @@ internal sealed class ChatWindow : Window
             latestReplyId = turnId;
             latestReply = result.Text;
             replyAnimation.Start(latestReply);
-            UpdatePlayback();
+            if (playback != null)
+                UpdatePlayback();
             input.Clear();
             SaveToHistory(turnId, true, result.Text);
         }
         send.IsEnabled = !String.IsNullOrWhiteSpace(input.Text);
         NotifyExpressionStateChanged();
         input.Focus();
-        if (result.Error == null && autoPlay.IsChecked == true)
+        if (result.Error == null && playback != null && autoPlay.IsChecked == true)
             await playback.PlayAsync(turnId, result.Text);
     }
 
@@ -235,8 +244,10 @@ internal sealed class ChatWindow : Window
     {
         closed = true;
         replyAnimation.Stop();
-        playback.Dispose();
-        conversation.Dispose();
+        if (playback != null)
+            playback.Dispose();
+        if (conversation != null)
+            conversation.Dispose();
         base.OnClosed(e);
     }
 }

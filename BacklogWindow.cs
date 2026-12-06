@@ -28,7 +28,7 @@ internal sealed class BacklogWindow : Window
     {
         this.history = history;
         this.playback = playback;
-        Title = "ミナとの会話ログ";
+        Title = playback == null ? "ミナとの会話ログ（デモ）" : "ミナとの会話ログ";
         Width = 460;
         Height = 520;
         MinWidth = 320;
@@ -48,16 +48,19 @@ internal sealed class BacklogWindow : Window
         DockPanel.SetDock(footer, Dock.Bottom);
         layout.Children.Add(footer);
 
-        var toolbar = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-        stop = ConversationStyle.Button("停止");
-        stop.Click += delegate { playback.Stop(); };
-        DockPanel.SetDock(stop, Dock.Right);
-        toolbar.Children.Add(stop);
-        audioStatus.VerticalAlignment = VerticalAlignment.Center;
-        audioStatus.Margin = new Thickness(0, 0, 8, 0);
-        toolbar.Children.Add(audioStatus);
-        DockPanel.SetDock(toolbar, Dock.Top);
-        layout.Children.Add(toolbar);
+        if (playback != null)
+        {
+            var toolbar = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            stop = ConversationStyle.Button("停止");
+            stop.Click += delegate { playback.Stop(); };
+            DockPanel.SetDock(stop, Dock.Right);
+            toolbar.Children.Add(stop);
+            audioStatus.VerticalAlignment = VerticalAlignment.Center;
+            audioStatus.Margin = new Thickness(0, 0, 8, 0);
+            toolbar.Children.Add(audioStatus);
+            DockPanel.SetDock(toolbar, Dock.Top);
+            layout.Children.Add(toolbar);
+        }
 
         DockPanel.SetDock(historyStatus, Dock.Bottom);
         layout.Children.Add(historyStatus);
@@ -70,8 +73,11 @@ internal sealed class BacklogWindow : Window
         layout.Children.Add(scroll);
         Content = new Border { Background = ConversationStyle.Paper, Child = layout };
 
-        playback.Changed += UpdatePlayback;
-        UpdatePlayback(this, EventArgs.Empty);
+        if (playback != null)
+        {
+            playback.Changed += UpdatePlayback;
+            UpdatePlayback(this, EventArgs.Empty);
+        }
         Loaded += delegate { Refresh(true); };
     }
 
@@ -92,7 +98,8 @@ internal sealed class BacklogWindow : Window
         replyRows.Clear();
         foreach (var message in messages)
             AddEntry(message);
-        UpdatePlayback(this, EventArgs.Empty);
+        if (playback != null)
+            UpdatePlayback(this, EventArgs.Empty);
 
         scroll.UpdateLayout();
         if (showLatest)
@@ -114,7 +121,7 @@ internal sealed class BacklogWindow : Window
         var row = new DockPanel();
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
         DockPanel.SetDock(header, Dock.Top);
-        if (message.IsReply)
+        if (message.IsReply && playback != null)
         {
             var play = ConversationStyle.Button("▶ 再生");
             play.MinWidth = 80;
@@ -149,7 +156,8 @@ internal sealed class BacklogWindow : Window
 
     private void ClearHistory(object sender, RoutedEventArgs e)
     {
-        if (MessageBox.Show(this, "保存した会話ログをすべて消去しますか？", "ログの消去",
+        var prompt = playback == null ? "今回のデモの会話ログをすべて消去しますか？" : "保存した会話ログをすべて消去しますか？";
+        if (MessageBox.Show(this, prompt, "ログの消去",
                             MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;
 
@@ -180,7 +188,8 @@ internal sealed class BacklogWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
-        playback.Changed -= UpdatePlayback;
+        if (playback != null)
+            playback.Changed -= UpdatePlayback;
         base.OnClosed(e);
     }
 }

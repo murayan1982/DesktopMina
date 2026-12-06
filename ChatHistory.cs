@@ -20,6 +20,12 @@ internal sealed class ChatHistory
     private readonly string filename;
     private readonly string temporary;
     private readonly string mutexName;
+    private readonly List<ChatHistoryEntry> sessionEntries;
+
+    public ChatHistory()
+    {
+        sessionEntries = new List<ChatHistoryEntry>();
+    }
 
     public ChatHistory(string directory)
     {
@@ -33,7 +39,10 @@ internal sealed class ChatHistory
     public bool TryRead(out List<ChatHistoryEntry> entries)
     {
         List<ChatHistoryEntry> loaded = null;
-        var success = TryUse(delegate { loaded = Read(); });
+        var success = TryUse(delegate
+        {
+            loaded = sessionEntries == null ? Read() : new List<ChatHistoryEntry>(sessionEntries);
+        });
         entries = loaded;
         return success;
     }
@@ -48,6 +57,9 @@ internal sealed class ChatHistory
                 return;
 
             entries.Add(new ChatHistoryEntry { TurnId = turnId, IsReply = isReply, Text = text });
+            if (sessionEntries != null)
+                return;
+
             Directory.CreateDirectory(directory);
             try
             {
@@ -69,7 +81,9 @@ internal sealed class ChatHistory
     {
         return TryUse(delegate
         {
-            if (Directory.Exists(directory))
+            if (sessionEntries != null)
+                sessionEntries.Clear();
+            else if (Directory.Exists(directory))
             {
                 File.Delete(temporary);
                 File.Delete(filename);
@@ -79,6 +93,9 @@ internal sealed class ChatHistory
 
     private List<ChatHistoryEntry> Read()
     {
+        if (sessionEntries != null)
+            return sessionEntries;
+
         if (!File.Exists(filename))
             return new List<ChatHistoryEntry>();
 
@@ -98,6 +115,12 @@ internal sealed class ChatHistory
 
     private bool TryUse(Action action)
     {
+        if (sessionEntries != null)
+        {
+            action();
+            return true;
+        }
+
         try
         {
             using (var mutex = new Mutex(false, mutexName))

@@ -4,6 +4,19 @@ DesktopMinaは、Windowsのデスクトップにキャラクターの「ミナ�
 
 会話と音声読み上げには、AI Character Framework v6.0.0を使っています。
 
+## オフラインデモ
+
+64 ビット版 Windows の PowerShell で、開発ルートから実行します。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+.\bin\DesktopMina.exe --demo
+```
+
+デモは立ち絵、`.env`、Python、AI Character Framework の準備なしで試せます。立ち絵がなければ、同梱の仮アイコンが表示されます。ミナを右クリックして「話しかける」を選び、メッセージを送るとサンプル返信が表示されます。「ログ」には今回のデモでの会話だけが表示され、終了すると消えます。デモでは音声読み上げを無効にしています。
+
+通常モードでは `--demo` を外して起動します。[立ち絵](#立ち絵)、[会話の設定](#会話の設定)、[読み上げの設定](#読み上げの設定)を参照してください。
+
 ## 起動
 
 64 ビット版 Windows の PowerShell で、開発ルートから実行します。Windows の .NET Framework 4.x に含まれる C# コンパイラと WPF を使います。
