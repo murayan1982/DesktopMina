@@ -1,6 +1,8 @@
 # DesktopMina
 
-Windows デスクトップに DRC（DailyRhythmCompanion）のミナを表示し、AI Character Framework v6.0.0 でテキスト会話する試作です。
+DesktopMinaは、Windowsのデスクトップにキャラクターの「ミナ」を表示するマスコットアプリです。ミナを右クリックして「話しかける」を選ぶと、会話の小窓が開きます。返事はテキストで読んだり、音声で聞いたりできます。会話ログからは、過去の返事を1件ずつ聞き直せます。
+
+会話と音声読み上げには、AI Character Framework v6.0.0を使っています。
 
 ## 起動
 
@@ -72,7 +74,7 @@ VOICE_MASTER=[{"id":"your_voice_id_here","name":"Mina"}]
 
 ## 立ち絵
 
-ローカル試作で使った立ち絵の出典は DRC の `app/assets/images/characters/gentle_mina_demo.png` です。DesktopMina への同梱条件が未確認のため、この画像は Git 管理対象外です。新しい作業コピーでは、利用条件を確認済みのアルファチャンネル付き PNG を `assets\mina.png` に配置してからビルドしてください。
+ミナは『Daily Rhythm Companion（DRC）』に登場するキャラクターです。ローカル試作で使った立ち絵の出典は、DRCの `app/assets/images/characters/gentle_mina_demo.png` です。DesktopMina への同梱条件が未確認のため、この画像は Git 管理対象外です。新しい作業コピーでは、利用条件を確認済みのアルファチャンネル付き PNG を `assets\mina.png` に配置してからビルドしてください。
 
 表情差分の差し替え先は `assets\mina_reaction.png` です。通常の立ち絵と同じ縦横比、描画位置、余白の透過 PNG を配置して再ビルドしてください。手元の動作確認には通常の立ち絵から生成した仮の差分を使用しています。差分もローカル素材として Git 管理対象外です。差分がない場合は通常の立ち絵で起動します。
 
