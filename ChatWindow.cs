@@ -32,6 +32,7 @@ internal sealed class ChatWindow : Window
 
     public bool IsWaitingForReply { get { return sending && !closed; } }
     public bool IsPlayingReply { get { return playback.IsPlaying && !closed; } }
+    public int PlaybackVolume { set { playback.VolumePercent = value; } }
 
     public ChatWindow() : this(new ChatHistory(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopMina"))) { }

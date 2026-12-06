@@ -18,6 +18,8 @@ $startupShortcut = Join-Path $PSScriptRoot 'StartupShortcut.cs'
 $chatWindow = Join-Path $PSScriptRoot 'ChatWindow.cs'
 $frameworkChat = Join-Path $PSScriptRoot 'FrameworkChat.cs'
 $replyPlayback = Join-Path $PSScriptRoot 'ReplyPlayback.cs'
+$playbackVolumeSettings = Join-Path $PSScriptRoot 'PlaybackVolumeSettings.cs'
+$volumeWindow = Join-Path $PSScriptRoot 'VolumeWindow.cs'
 $chatHistory = Join-Path $PSScriptRoot 'ChatHistory.cs'
 $backlog = Join-Path $PSScriptRoot 'BacklogWindow.cs'
 $conversationStyle = Join-Path $PSScriptRoot 'ConversationStyle.cs'
@@ -42,6 +44,8 @@ $compilerArguments = @(
     $chatWindow
     $frameworkChat
     $replyPlayback
+    $playbackVolumeSettings
+    $volumeWindow
     $chatHistory
     $backlog
     $conversationStyle

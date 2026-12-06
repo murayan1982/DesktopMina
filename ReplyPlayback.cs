@@ -20,6 +20,19 @@ internal sealed class ReplyPlayback : IDisposable
     }
 
     private Request current;
+    private int volumePercent = PlaybackVolumeSettings.DefaultPercent;
+
+    public int VolumePercent
+    {
+        get { return volumePercent; }
+        set
+        {
+            volumePercent = value;
+            if (current != null && current.Player != null)
+                current.Player.Volume = volumePercent / 100.0;
+        }
+    }
+
     public event EventHandler Changed;
     public bool IsActive { get { return current != null; } }
     public bool IsPlaying { get { return current != null && current.IsPlaying; } }
@@ -80,7 +93,7 @@ internal sealed class ReplyPlayback : IDisposable
 
     private void OpenAudio(Request request, string filename)
     {
-        var player = new MediaPlayer();
+        var player = new MediaPlayer { Volume = volumePercent / 100.0 };
         request.Player = player;
         player.MediaOpened += delegate
         {

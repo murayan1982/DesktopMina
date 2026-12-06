@@ -61,7 +61,26 @@ internal static class DesktopMina
         using (var menu = new Forms.ContextMenuStrip())
         using (var tray = new Forms.NotifyIcon { Icon = icon, Text = "DesktopMina", ContextMenuStrip = menu })
         {
+            VolumeWindow volumeWindow = null;
             menu.Items.Add("ミナを表示", null, delegate { mascot.ShowMascot(); });
+            menu.Items.Add("読み上げ音量…", null, delegate
+            {
+                if (volumeWindow != null)
+                {
+                    volumeWindow.Activate();
+                    return;
+                }
+
+                var initialVolume = mascot.PlaybackVolume;
+                volumeWindow = new VolumeWindow(initialVolume, mascot.SetPlaybackVolume);
+                volumeWindow.Closed += delegate
+                {
+                    volumeWindow = null;
+                    if (mascot.PlaybackVolume != initialVolume)
+                        mascot.SavePlaybackVolume();
+                };
+                volumeWindow.Show();
+            });
             var startup = new StartupShortcut(Environment.GetFolderPath(Environment.SpecialFolder.Startup),
                                               Assembly.GetExecutingAssembly().Location);
             var launchAtSignIn = new Forms.ToolStripMenuItem("Windowsサインイン時に起動");
@@ -78,7 +97,12 @@ internal static class DesktopMina
             menu.Opening += delegate { UpdateStartupCheck(launchAtSignIn, startup); };
             menu.Items.Add(launchAtSignIn);
             menu.Items.Add("終了", null, delegate { mascot.Close(); });
-            mascot.Closed += delegate { tray.Visible = false; };
+            mascot.Closed += delegate
+            {
+                if (volumeWindow != null)
+                    volumeWindow.Close();
+                tray.Visible = false;
+            };
             tray.Visible = true;
             app.Run(mascot);
         }
@@ -151,6 +175,7 @@ internal sealed class MascotWindow : Window
 
     private readonly Image image;
     private readonly MascotPosition savedPosition;
+    private readonly PlaybackVolumeSettings volumeSettings;
     private readonly BitmapSource normalArtwork;
     private readonly BitmapSource reactionArtwork;
     private readonly BitmapSource thinkingArtwork;
@@ -168,8 +193,10 @@ internal sealed class MascotWindow : Window
     private bool blinking;
     private ChatWindow chat;
 
+    public int PlaybackVolume { get; private set; }
+
     public MascotWindow(BitmapSource artwork, BitmapSource reaction, BitmapSource thinking, BitmapSource speaking, BitmapSource blink,
-                        MascotPosition savedPosition = null)
+                        MascotPosition savedPosition = null, PlaybackVolumeSettings volumeSettings = null)
     {
         Title = "DesktopMina";
         WindowStyle = WindowStyle.None;
@@ -181,8 +208,10 @@ internal sealed class MascotWindow : Window
         Topmost = true;
         ShowActivated = false;
 
-        this.savedPosition = savedPosition ?? new MascotPosition(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopMina", "position.txt"));
+        var settingsDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopMina");
+        this.savedPosition = savedPosition ?? new MascotPosition(Path.Combine(settingsDirectory, "position.txt"));
+        this.volumeSettings = volumeSettings ?? new PlaybackVolumeSettings(Path.Combine(settingsDirectory, "volume.txt"));
+        PlaybackVolume = this.volumeSettings.Load();
         normalArtwork = artwork;
         reactionArtwork = reaction;
         thinkingArtwork = thinking;
@@ -268,6 +297,18 @@ internal sealed class MascotWindow : Window
         UpdateArtwork();
     }
 
+    public void SetPlaybackVolume(int percent)
+    {
+        PlaybackVolume = percent;
+        if (chat != null)
+            chat.PlaybackVolume = percent;
+    }
+
+    public void SavePlaybackVolume()
+    {
+        volumeSettings.Save(PlaybackVolume);
+    }
+
     private void RestorePosition()
     {
         string monitorId;
@@ -324,7 +365,7 @@ internal sealed class MascotWindow : Window
             return;
         }
 
-        chat = new ChatWindow { Owner = this };
+        chat = new ChatWindow { Owner = this, PlaybackVolume = PlaybackVolume };
         chat.ExpressionStateChanged += OnExpressionStateChanged;
         chat.Closed += OnChatClosed;
         chat.PlaceBeside(this);
