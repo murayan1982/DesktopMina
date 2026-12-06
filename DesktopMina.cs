@@ -48,6 +48,7 @@ internal static class DesktopMina
 internal sealed class MascotWindow : Window
 {
     private static readonly TimeSpan MaximumClickDuration = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan MouthFrameInterval = TimeSpan.FromMilliseconds(180);
 
     private readonly Image image;
     private readonly BitmapSource normalArtwork;
@@ -55,10 +56,12 @@ internal sealed class MascotWindow : Window
     private readonly BitmapSource thinkingArtwork;
     private readonly BitmapSource speakingArtwork;
     private readonly DispatcherTimer reactionTimer;
+    private readonly DispatcherTimer mouthTimer;
     private readonly Stopwatch pressDuration = new Stopwatch();
     private Point? pressPosition;
     private Point pressWindowPosition;
     private bool dragging;
+    private bool mouthOpen;
     private ChatWindow chat;
 
     public MascotWindow(BitmapSource artwork, BitmapSource reaction, BitmapSource thinking, BitmapSource speaking)
@@ -95,7 +98,17 @@ internal sealed class MascotWindow : Window
             reactionTimer.Stop();
             UpdateArtwork();
         };
-        Closed += delegate { reactionTimer.Stop(); };
+        mouthTimer = new DispatcherTimer { Interval = MouthFrameInterval };
+        mouthTimer.Tick += delegate
+        {
+            mouthOpen = !mouthOpen;
+            UpdateArtwork();
+        };
+        Closed += delegate
+        {
+            reactionTimer.Stop();
+            mouthTimer.Stop();
+        };
 
         MouseLeftButtonDown += BeginPress;
         MouseMove += DragIfMoved;
@@ -147,10 +160,20 @@ internal sealed class MascotWindow : Window
 
     private void UpdateArtwork()
     {
+        if (!reactionTimer.IsEnabled && speakingArtwork != null && chat != null && chat.IsPlayingReply)
+        {
+            if (!mouthTimer.IsEnabled)
+            {
+                mouthOpen = true;
+                mouthTimer.Start();
+            }
+            image.Source = mouthOpen ? speakingArtwork : normalArtwork;
+            return;
+        }
+
+        mouthTimer.Stop();
         if (reactionTimer.IsEnabled)
             image.Source = reactionArtwork;
-        else if (speakingArtwork != null && chat != null && chat.IsPlayingReply)
-            image.Source = speakingArtwork;
         else if (chat != null && chat.IsWaitingForReply)
             image.Source = thinkingArtwork ?? normalArtwork;
         else
