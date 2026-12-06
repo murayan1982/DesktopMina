@@ -15,6 +15,7 @@ internal sealed class ChatWindow : Window
     private readonly TextBox input;
     private readonly Button send;
     private readonly TextBox reply;
+    private readonly ReplyTextAnimation replyAnimation;
     private readonly TextBlock status;
     private readonly Button playReply;
     private readonly TextBlock audioStatus;
@@ -23,6 +24,7 @@ internal sealed class ChatWindow : Window
     private readonly Button openBacklog;
     private BacklogWindow backlog;
     private Guid latestReplyId;
+    private string latestReply;
     private bool sending;
     private bool closed;
 
@@ -113,6 +115,8 @@ internal sealed class ChatWindow : Window
             BorderBrush = ConversationStyle.Line,
         };
         AutomationProperties.SetName(reply, "ミナの返信");
+        replyAnimation = new ReplyTextAnimation(reply);
+        reply.PreviewMouseLeftButtonDown += delegate { replyAnimation.RevealAll(); };
         layout.Children.Add(reply);
         Content = new Border { Background = ConversationStyle.Paper, Child = layout };
 
@@ -122,7 +126,7 @@ internal sealed class ChatWindow : Window
             if (playback.IsActive)
                 playback.Stop();
             else
-                await playback.PlayAsync(latestReplyId, reply.Text);
+                await playback.PlayAsync(latestReplyId, latestReply);
         };
         playback.Changed += delegate { UpdatePlayback(); };
         send.IsEnabled = false;
@@ -171,9 +175,9 @@ internal sealed class ChatWindow : Window
         ConversationStyle.SetStatus(status, result.Error, true);
         if (result.Error == null)
         {
-            reply.Text = result.Text;
-            reply.ScrollToHome();
             latestReplyId = turnId;
+            latestReply = result.Text;
+            replyAnimation.Start(latestReply);
             UpdatePlayback();
             input.Clear();
             SaveToHistory(turnId, true, result.Text);
@@ -188,7 +192,7 @@ internal sealed class ChatWindow : Window
     private void UpdatePlayback()
     {
         playReply.Content = playback.IsActive ? "■ 停止" : "▶ 再生";
-        playReply.IsEnabled = playback.IsActive || !String.IsNullOrWhiteSpace(reply.Text);
+        playReply.IsEnabled = playback.IsActive || !String.IsNullOrWhiteSpace(latestReply);
         AutomationProperties.SetName(playReply, playback.IsActive ? "読み上げを停止する" : "最新の返信を読み上げる");
         ConversationStyle.SetStatus(audioStatus, playback.Status, !playback.IsActive);
     }
@@ -224,6 +228,7 @@ internal sealed class ChatWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         closed = true;
+        replyAnimation.Stop();
         playback.Dispose();
         conversation.Dispose();
         base.OnClosed(e);
