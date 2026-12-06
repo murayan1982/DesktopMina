@@ -20,7 +20,8 @@ internal static class DesktopMina
             app.Run(new MascotWindow(LoadImage(Path.Combine(assets, "mina.png")),
                                      LoadOptionalImage(Path.Combine(assets, "mina_reaction.png")),
                                      LoadOptionalImage(Path.Combine(assets, "mina_thinking.png")),
-                                     LoadOptionalImage(Path.Combine(assets, "mina_speaking.png"))));
+                                     LoadOptionalImage(Path.Combine(assets, "mina_speaking.png")),
+                                     LoadOptionalImage(Path.Combine(assets, "mina_blink.png"))));
         }
         catch (Exception error)
         {
@@ -49,22 +50,29 @@ internal sealed class MascotWindow : Window
 {
     private static readonly TimeSpan MaximumClickDuration = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan MouthFrameInterval = TimeSpan.FromMilliseconds(180);
+    private static readonly TimeSpan BlinkDuration = TimeSpan.FromMilliseconds(120);
+    private const int MinimumBlinkIntervalMs = 4000;
+    private const int MaximumBlinkIntervalMs = 8000;
 
     private readonly Image image;
     private readonly BitmapSource normalArtwork;
     private readonly BitmapSource reactionArtwork;
     private readonly BitmapSource thinkingArtwork;
     private readonly BitmapSource speakingArtwork;
+    private readonly BitmapSource blinkArtwork;
     private readonly DispatcherTimer reactionTimer;
     private readonly DispatcherTimer mouthTimer;
+    private readonly DispatcherTimer blinkTimer;
+    private readonly Random blinkRandom = new Random();
     private readonly Stopwatch pressDuration = new Stopwatch();
     private Point? pressPosition;
     private Point pressWindowPosition;
     private bool dragging;
     private bool mouthOpen;
+    private bool blinking;
     private ChatWindow chat;
 
-    public MascotWindow(BitmapSource artwork, BitmapSource reaction, BitmapSource thinking, BitmapSource speaking)
+    public MascotWindow(BitmapSource artwork, BitmapSource reaction, BitmapSource thinking, BitmapSource speaking, BitmapSource blink)
     {
         Title = "DesktopMina";
         WindowStyle = WindowStyle.None;
@@ -89,6 +97,7 @@ internal sealed class MascotWindow : Window
         reactionArtwork = reaction;
         thinkingArtwork = thinking;
         speakingArtwork = speaking;
+        blinkArtwork = blink;
         image = new Image { Source = normalArtwork, Stretch = Stretch.Fill };
         Content = image;
 
@@ -104,16 +113,28 @@ internal sealed class MascotWindow : Window
             mouthOpen = !mouthOpen;
             UpdateArtwork();
         };
+        blinkTimer = new DispatcherTimer();
+        blinkTimer.Tick += OnBlinkTimerTick;
+        Loaded += delegate { UpdateArtwork(); };
         Closed += delegate
         {
             reactionTimer.Stop();
             mouthTimer.Stop();
+            blinkTimer.Stop();
         };
 
         MouseLeftButtonDown += BeginPress;
         MouseMove += DragIfMoved;
         MouseLeftButtonUp += EndPress;
-        LostMouseCapture += delegate { pressPosition = null; };
+        LostMouseCapture += delegate
+        {
+            pressPosition = null;
+            if (dragging)
+            {
+                dragging = false;
+                UpdateArtwork();
+            }
+        };
         LocationChanged += delegate { if (chat != null) chat.PlaceBeside(this); };
 
         var talk = new MenuItem { Header = "話しかける" };
@@ -160,7 +181,22 @@ internal sealed class MascotWindow : Window
 
     private void UpdateArtwork()
     {
-        if (!reactionTimer.IsEnabled && speakingArtwork != null && chat != null && chat.IsPlayingReply)
+        var reacting = reactionTimer.IsEnabled;
+        var playing = chat != null && chat.IsPlayingReply;
+        var thinking = chat != null && chat.IsWaitingForReply;
+        if (blinkArtwork == null || !IsVisible || reacting || playing || thinking || dragging)
+        {
+            blinkTimer.Stop();
+            blinking = false;
+        }
+        else if (!blinkTimer.IsEnabled)
+        {
+            blinkTimer.Interval = blinking ? BlinkDuration :
+                TimeSpan.FromMilliseconds(blinkRandom.Next(MinimumBlinkIntervalMs, MaximumBlinkIntervalMs + 1));
+            blinkTimer.Start();
+        }
+
+        if (!reacting && speakingArtwork != null && playing)
         {
             if (!mouthTimer.IsEnabled)
             {
@@ -172,12 +208,19 @@ internal sealed class MascotWindow : Window
         }
 
         mouthTimer.Stop();
-        if (reactionTimer.IsEnabled)
+        if (reacting)
             image.Source = reactionArtwork;
-        else if (chat != null && chat.IsWaitingForReply)
+        else if (thinking)
             image.Source = thinkingArtwork ?? normalArtwork;
         else
-            image.Source = normalArtwork;
+            image.Source = blinking ? blinkArtwork : normalArtwork;
+    }
+
+    private void OnBlinkTimerTick(object sender, EventArgs e)
+    {
+        blinkTimer.Stop();
+        blinking = !blinking;
+        UpdateArtwork();
     }
 
     private void BeginPress(object sender, MouseButtonEventArgs e)
@@ -207,12 +250,14 @@ internal sealed class MascotWindow : Window
         var shortPress = pressDuration.Elapsed <= MaximumClickDuration;
         UpdateDrag(e.GetPosition(this));
         pressPosition = null;
+        var wasDragging = dragging;
+        dragging = false;
         ReleaseMouseCapture();
-        if (dragging || !shortPress || reactionArtwork == null)
-            return;
-
-        reactionTimer.Stop();
-        reactionTimer.Start();
+        if (!wasDragging && shortPress && reactionArtwork != null)
+        {
+            reactionTimer.Stop();
+            reactionTimer.Start();
+        }
         UpdateArtwork();
     }
 
@@ -224,7 +269,11 @@ internal sealed class MascotWindow : Window
             Math.Abs(offset.Y) < SystemParameters.MinimumVerticalDragDistance)
             return;
 
-        dragging = true;
+        if (!dragging)
+        {
+            dragging = true;
+            UpdateArtwork();
+        }
         Left = pressWindowPosition.X + offset.X;
         Top = pressWindowPosition.Y + offset.Y;
     }

@@ -32,7 +32,7 @@ if ($LASTEXITCODE -ne 0) {
 
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'assets\mina.png') -Destination $assets -Force
 
-foreach ($name in 'mina_reaction.png', 'mina_thinking.png', 'mina_speaking.png') {
+foreach ($name in 'mina_reaction.png', 'mina_thinking.png', 'mina_speaking.png', 'mina_blink.png') {
     $artwork = Join-Path (Join-Path $PSScriptRoot 'assets') $name
     $builtArtwork = Join-Path $assets $name
     if (Test-Path -LiteralPath $artwork -PathType Leaf) {
