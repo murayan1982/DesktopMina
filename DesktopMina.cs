@@ -4,9 +4,11 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Screen = System.Windows.Forms.Screen;
 
 internal static class DesktopMina
 {
@@ -53,8 +55,11 @@ internal sealed class MascotWindow : Window
     private static readonly TimeSpan BlinkDuration = TimeSpan.FromMilliseconds(120);
     private const int MinimumBlinkIntervalMs = 4000;
     private const int MaximumBlinkIntervalMs = 8000;
+    private const double MaximumSize = 320;
+    private const double EdgeMargin = 12;
 
     private readonly Image image;
+    private readonly MascotPosition savedPosition;
     private readonly BitmapSource normalArtwork;
     private readonly BitmapSource reactionArtwork;
     private readonly BitmapSource thinkingArtwork;
@@ -72,10 +77,12 @@ internal sealed class MascotWindow : Window
     private bool blinking;
     private ChatWindow chat;
 
-    public MascotWindow(BitmapSource artwork, BitmapSource reaction, BitmapSource thinking, BitmapSource speaking, BitmapSource blink)
+    public MascotWindow(BitmapSource artwork, BitmapSource reaction, BitmapSource thinking, BitmapSource speaking, BitmapSource blink,
+                        MascotPosition savedPosition = null)
     {
         Title = "DesktopMina";
         WindowStyle = WindowStyle.None;
+        WindowStartupLocation = WindowStartupLocation.Manual;
         ResizeMode = ResizeMode.NoResize;
         // The layered window lets Windows pass input through pixels with zero alpha.
         AllowsTransparency = true;
@@ -83,16 +90,8 @@ internal sealed class MascotWindow : Window
         Topmost = true;
         ShowActivated = false;
 
-        const double maximumSize = 320;
-        const double margin = 12;
-        var workArea = SystemParameters.WorkArea;
-        var scale = Math.Min(Math.Min(maximumSize, workArea.Width - margin) / artwork.PixelWidth,
-                             Math.Min(maximumSize, workArea.Height - margin) / artwork.PixelHeight);
-        Width = Math.Floor(artwork.PixelWidth * scale);
-        Height = Math.Floor(artwork.PixelHeight * scale);
-        Left = workArea.Right - Width - margin;
-        Top = workArea.Bottom - Height - margin;
-
+        this.savedPosition = savedPosition ?? new MascotPosition(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopMina", "position.txt"));
         normalArtwork = artwork;
         reactionArtwork = reaction;
         thinkingArtwork = thinking;
@@ -115,7 +114,11 @@ internal sealed class MascotWindow : Window
         };
         blinkTimer = new DispatcherTimer();
         blinkTimer.Tick += OnBlinkTimerTick;
-        Loaded += delegate { UpdateArtwork(); };
+        Loaded += delegate
+        {
+            RestorePosition();
+            UpdateArtwork();
+        };
         Closed += delegate
         {
             reactionTimer.Stop();
@@ -139,11 +142,64 @@ internal sealed class MascotWindow : Window
 
         var talk = new MenuItem { Header = "話しかける" };
         talk.Click += OpenChat;
+        var resetPosition = new MenuItem { Header = "位置をリセット" };
+        resetPosition.Click += delegate
+        {
+            var primary = Screen.PrimaryScreen;
+            PlaceInWorkArea(primary, null);
+            SavePosition(primary);
+        };
         var exit = new MenuItem { Header = "終了" };
         exit.Click += delegate { Close(); };
         ContextMenu = new ContextMenu();
         ContextMenu.Items.Add(talk);
+        ContextMenu.Items.Add(resetPosition);
         ContextMenu.Items.Add(exit);
+    }
+
+    private void RestorePosition()
+    {
+        string monitorId;
+        Point offset;
+        if (savedPosition.TryLoad(out monitorId, out offset))
+        {
+            foreach (var screen in Screen.AllScreens)
+            {
+                if (String.Equals(MascotPosition.GetMonitorId(screen), monitorId, StringComparison.OrdinalIgnoreCase))
+                {
+                    PlaceInWorkArea(screen, offset);
+                    return;
+                }
+            }
+        }
+        PlaceInWorkArea(Screen.PrimaryScreen, null);
+    }
+
+    private void PlaceInWorkArea(Screen screen, Point? offset)
+    {
+        var area = GetWorkArea(screen);
+        var scale = Math.Min(Math.Min(MaximumSize, Math.Max(1, area.Width - EdgeMargin)) / normalArtwork.PixelWidth,
+                             Math.Min(MaximumSize, Math.Max(1, area.Height - EdgeMargin)) / normalArtwork.PixelHeight);
+        Width = Math.Max(1, Math.Floor(normalArtwork.PixelWidth * scale));
+        Height = Math.Max(1, Math.Floor(normalArtwork.PixelHeight * scale));
+
+        var position = offset ?? new Point(area.Width - Width - EdgeMargin, area.Height - Height - EdgeMargin);
+        Left = area.Left + Math.Max(0, Math.Min(position.X, area.Width - Width));
+        Top = area.Top + Math.Max(0, Math.Min(position.Y, area.Height - Height));
+    }
+
+    private Rect GetWorkArea(Screen screen)
+    {
+        var toDip = PresentationSource.FromVisual(this).CompositionTarget.TransformFromDevice;
+        var bounds = screen.WorkingArea;
+        return new Rect(toDip.Transform(new Point(bounds.Left, bounds.Top)),
+                        toDip.Transform(new Point(bounds.Right, bounds.Bottom)));
+    }
+
+    private void SavePosition(Screen screen)
+    {
+        var area = GetWorkArea(screen);
+        savedPosition.Save(MascotPosition.GetMonitorId(screen), new Point(Left - area.Left, Top - area.Top));
     }
 
     private void OpenChat(object sender, RoutedEventArgs e)
@@ -253,7 +309,9 @@ internal sealed class MascotWindow : Window
         var wasDragging = dragging;
         dragging = false;
         ReleaseMouseCapture();
-        if (!wasDragging && shortPress && reactionArtwork != null)
+        if (wasDragging)
+            SavePosition(Screen.FromHandle(new WindowInteropHelper(this).Handle));
+        else if (shortPress && reactionArtwork != null)
         {
             reactionTimer.Stop();
             reactionTimer.Start();

@@ -13,6 +13,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 ビルド後は `bin\DesktopMina.exe` をダブルクリックして起動できます。実行ファイルは開発ルートの `bin` に置いてください。画像は `bin\assets\mina.png`、会話用 Framework は開発ルートの `vendor\ai-character-framework-6.0.0` から読み込みます。会話の設定前でもミナは表示されます。
 
+ミナをドラッグして離した位置は `%LOCALAPPDATA%\DesktopMina\position.txt` に保存されます。右クリックメニューの「位置をリセット」でプライマリ画面の作業領域の右下に戻り、その位置が次回起動にも使われます。設定が読めない場合や保存先のモニターが外れている場合も、プライマリ画面の右下に表示されます。
+
 ## 会話の設定
 
 ### Framework の入手と配置
