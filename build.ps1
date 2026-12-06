@@ -14,6 +14,7 @@ New-Item -ItemType Directory -Force -Path $assets | Out-Null
 
 $source = Join-Path $PSScriptRoot 'DesktopMina.cs'
 $mascotPosition = Join-Path $PSScriptRoot 'MascotPosition.cs'
+$startupShortcut = Join-Path $PSScriptRoot 'StartupShortcut.cs'
 $chatWindow = Join-Path $PSScriptRoot 'ChatWindow.cs'
 $frameworkChat = Join-Path $PSScriptRoot 'FrameworkChat.cs'
 $replyPlayback = Join-Path $PSScriptRoot 'ReplyPlayback.cs'
@@ -26,7 +27,7 @@ $executable = Join-Path $output 'DesktopMina.exe'
     "/reference:$wpf\WindowsBase.dll" "/reference:$wpf\PresentationCore.dll" `
     "/reference:$wpf\PresentationFramework.dll" "/reference:$framework\System.Xaml.dll" `
     /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Runtime.Serialization.dll `
-    $source $mascotPosition $chatWindow $frameworkChat $replyPlayback $chatHistory $backlog $conversationStyle $replyTextAnimation
+    $source $mascotPosition $startupShortcut $chatWindow $frameworkChat $replyPlayback $chatHistory $backlog $conversationStyle $replyTextAnimation
 if ($LASTEXITCODE -ne 0) {
     throw "DesktopMina build failed (exit code $LASTEXITCODE)."
 }

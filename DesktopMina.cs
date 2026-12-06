@@ -1,7 +1,10 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -22,17 +25,28 @@ internal static class DesktopMina
     [STAThread]
     private static void Main()
     {
-        var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         try
         {
-            var assets = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets");
-            var normalPath = Path.Combine(assets, "mina.png");
-            var mascot = new MascotWindow(LoadImage(normalPath),
-                                          LoadOptionalImage(Path.Combine(assets, "mina_reaction.png")),
-                                          LoadOptionalImage(Path.Combine(assets, "mina_thinking.png")),
-                                          LoadOptionalImage(Path.Combine(assets, "mina_speaking.png")),
-                                          LoadOptionalImage(Path.Combine(assets, "mina_blink.png")));
-            RunWithTray(app, mascot, normalPath);
+            using (var identity = WindowsIdentity.GetCurrent())
+            {
+                bool firstInstance;
+                var instanceName = @"Local\DesktopMina.Instance." + identity.User.Value;
+                using (var instance = new Mutex(false, instanceName, out firstInstance))
+                {
+                    if (!firstInstance)
+                        return;
+
+                    var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+                    var assets = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets");
+                    var normalPath = Path.Combine(assets, "mina.png");
+                    var mascot = new MascotWindow(LoadImage(normalPath),
+                                                  LoadOptionalImage(Path.Combine(assets, "mina_reaction.png")),
+                                                  LoadOptionalImage(Path.Combine(assets, "mina_thinking.png")),
+                                                  LoadOptionalImage(Path.Combine(assets, "mina_speaking.png")),
+                                                  LoadOptionalImage(Path.Combine(assets, "mina_blink.png")));
+                    RunWithTray(app, mascot, normalPath);
+                }
+            }
         }
         catch (Exception error)
         {
@@ -48,10 +62,39 @@ internal static class DesktopMina
         using (var tray = new Forms.NotifyIcon { Icon = icon, Text = "DesktopMina", ContextMenuStrip = menu })
         {
             menu.Items.Add("ミナを表示", null, delegate { mascot.ShowMascot(); });
+            var startup = new StartupShortcut(Environment.GetFolderPath(Environment.SpecialFolder.Startup),
+                                              Assembly.GetExecutingAssembly().Location);
+            var launchAtSignIn = new Forms.ToolStripMenuItem("Windowsサインイン時に起動");
+            launchAtSignIn.Click += delegate
+            {
+                try { startup.SetEnabled(!startup.IsRegistered()); }
+                catch (Exception error)
+                {
+                    MessageBox.Show("自動起動の設定を変更できませんでした。\n" + error.Message,
+                                    "DesktopMina", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+                UpdateStartupCheck(launchAtSignIn, startup);
+            };
+            menu.Opening += delegate { UpdateStartupCheck(launchAtSignIn, startup); };
+            menu.Items.Add(launchAtSignIn);
             menu.Items.Add("終了", null, delegate { mascot.Close(); });
             mascot.Closed += delegate { tray.Visible = false; };
             tray.Visible = true;
             app.Run(mascot);
+        }
+    }
+
+    private static void UpdateStartupCheck(Forms.ToolStripMenuItem item, StartupShortcut startup)
+    {
+        try
+        {
+            item.CheckState = startup.IsRegistered() ? Forms.CheckState.Checked : Forms.CheckState.Unchecked;
+            item.ToolTipText = "";
+        }
+        catch (Exception error)
+        {
+            item.CheckState = Forms.CheckState.Indeterminate;
+            item.ToolTipText = "登録状態を確認できませんでした。\n" + error.Message;
         }
     }
 
