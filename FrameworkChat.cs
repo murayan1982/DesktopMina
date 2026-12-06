@@ -99,7 +99,7 @@ internal sealed class FrameworkChat : IDisposable
             case "framework_missing": message = @"FW が見つかりません。vendor\ai-character-framework-6.0.0 を配置して再送してください。"; break;
             case "framework_version": message = "FW のバージョンが違います。v6.0.0 を配置して再送してください。"; break;
             case "bridge_missing": message = "会話用スクリプトが見つかりません。開発ルートの bin から起動してください。"; break;
-            case "python_missing": message = "Python を起動できません。Python 3.10 以上の .venv または DESKTOPMINA_PYTHON を設定してください。"; break;
+            case "python_missing": message = "Python を起動できません。Python 3.10 以上の .venv を用意したら再送してください。起動元の DESKTOPMINA_PYTHON を変更した場合は、DesktopMina を再起動してから再送してください。"; break;
             case "python_version": message = "Python 3.10 以上を設定して再送してください。"; break;
             case "dependencies_missing": message = "Python の会話用ライブラリが不足しています。README のプロバイダー別手順で導入して再送してください。"; break;
             case "key_openai": message = "OPENAI_API_KEY が未設定です。DesktopMina ルートの .env に設定して再送してください。"; break;
