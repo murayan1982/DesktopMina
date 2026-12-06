@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -8,10 +9,16 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Drawing = System.Drawing;
+using Forms = System.Windows.Forms;
 using Screen = System.Windows.Forms.Screen;
 
 internal static class DesktopMina
 {
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyIcon(IntPtr icon);
+
     [STAThread]
     private static void Main()
     {
@@ -19,16 +26,57 @@ internal static class DesktopMina
         try
         {
             var assets = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "assets");
-            app.Run(new MascotWindow(LoadImage(Path.Combine(assets, "mina.png")),
-                                     LoadOptionalImage(Path.Combine(assets, "mina_reaction.png")),
-                                     LoadOptionalImage(Path.Combine(assets, "mina_thinking.png")),
-                                     LoadOptionalImage(Path.Combine(assets, "mina_speaking.png")),
-                                     LoadOptionalImage(Path.Combine(assets, "mina_blink.png"))));
+            var normalPath = Path.Combine(assets, "mina.png");
+            var mascot = new MascotWindow(LoadImage(normalPath),
+                                          LoadOptionalImage(Path.Combine(assets, "mina_reaction.png")),
+                                          LoadOptionalImage(Path.Combine(assets, "mina_thinking.png")),
+                                          LoadOptionalImage(Path.Combine(assets, "mina_speaking.png")),
+                                          LoadOptionalImage(Path.Combine(assets, "mina_blink.png")));
+            RunWithTray(app, mascot, normalPath);
         }
         catch (Exception error)
         {
             MessageBox.Show(error.Message, "DesktopMina", MessageBoxButton.OK, MessageBoxImage.Error);
             Environment.ExitCode = 1;
+        }
+    }
+
+    internal static void RunWithTray(Application app, MascotWindow mascot, string normalPath)
+    {
+        using (var icon = CreateTrayIcon(normalPath))
+        using (var menu = new Forms.ContextMenuStrip())
+        using (var tray = new Forms.NotifyIcon { Icon = icon, Text = "DesktopMina", ContextMenuStrip = menu })
+        {
+            menu.Items.Add("ミナを表示", null, delegate { mascot.ShowMascot(); });
+            menu.Items.Add("終了", null, delegate { mascot.Close(); });
+            mascot.Closed += delegate { tray.Visible = false; };
+            tray.Visible = true;
+            app.Run(mascot);
+        }
+    }
+
+    private static Drawing.Icon CreateTrayIcon(string path)
+    {
+        const int size = 32;
+        using (var source = new Drawing.Bitmap(path))
+        using (var thumbnail = new Drawing.Bitmap(size, size, Drawing.Imaging.PixelFormat.Format32bppArgb))
+        {
+            var scale = (double)size / Math.Max(source.Width, source.Height);
+            var width = Math.Max(1, (int)Math.Round(source.Width * scale));
+            var height = Math.Max(1, (int)Math.Round(source.Height * scale));
+            using (var graphics = Drawing.Graphics.FromImage(thumbnail))
+            {
+                graphics.InterpolationMode = Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                graphics.DrawImage(source, (size - width) / 2, (size - height) / 2, width, height);
+            }
+
+            var handle = thumbnail.GetHicon();
+            try
+            {
+                using (var icon = Drawing.Icon.FromHandle(handle))
+                    return (Drawing.Icon)icon.Clone();
+            }
+            finally { DestroyIcon(handle); }
         }
     }
 
@@ -142,6 +190,15 @@ internal sealed class MascotWindow : Window
 
         var talk = new MenuItem { Header = "話しかける" };
         talk.Click += OpenChat;
+        var hide = new MenuItem { Header = "ミナを隠す" };
+        hide.Click += delegate
+        {
+            if (chat != null)
+                chat.Close();
+            reactionTimer.Stop();
+            Hide();
+            UpdateArtwork();
+        };
         var resetPosition = new MenuItem { Header = "位置をリセット" };
         resetPosition.Click += delegate
         {
@@ -154,7 +211,18 @@ internal sealed class MascotWindow : Window
         ContextMenu = new ContextMenu();
         ContextMenu.Items.Add(talk);
         ContextMenu.Items.Add(resetPosition);
+        ContextMenu.Items.Add(hide);
         ContextMenu.Items.Add(exit);
+    }
+
+    public void ShowMascot()
+    {
+        if (IsVisible)
+            return;
+
+        RestorePosition();
+        Show();
+        UpdateArtwork();
     }
 
     private void RestorePosition()
@@ -204,6 +272,9 @@ internal sealed class MascotWindow : Window
 
     private void OpenChat(object sender, RoutedEventArgs e)
     {
+        if (!IsVisible)
+            return;
+
         if (chat != null)
         {
             chat.Activate();
