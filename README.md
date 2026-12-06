@@ -85,7 +85,15 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 ## 読み上げの設定
 
-ElevenLabs の読み上げを使う場合は、同じ Python 環境に `elevenlabs==2.41.0` を導入し、DesktopMina ルートの `.env` に以下を設定します。`VOICE_MASTER` の `id` は使用する ElevenLabs の音声 ID に差し替えてください。
+ElevenLabs の読み上げを使う場合は、会話の設定で作成した Python 仮想環境に ElevenLabs SDK を追加します。開発ルート、または配布 ZIP を展開したルートで実行してください。
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install elevenlabs==2.41.0
+```
+
+ElevenLabs の **My Voices** で使う音声を探し、その音声の **More actions**（三点メニュー）から **Copy voice ID** を選びます。[ElevenLabs 公式の Voice ID 確認手順](https://elevenlabs.io/docs/help-center/technical/how-do-i-find-the-voice-id-of-my-voices-via-the-website-and-api)
+
+DesktopMina ルートの `.env` に以下を追加します。例の `VOICE_MASTER` にある `your_voice_id_here` をコピーした Voice ID に、`your_elevenlabs_api_key_here` を自分の ElevenLabs API キーに置き換えて保存してください。
 
 ```dotenv
 FRAMEWORK_VOICE_OUTPUT_REAL_TTS=1
