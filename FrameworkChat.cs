@@ -63,7 +63,7 @@ internal sealed class FrameworkChat : IDisposable
         catch (InvalidOperationException) { return null; }
     }
 
-    internal static Process StartWorker(string voiceDirectory = null)
+    internal static Process StartWorker(string voiceDirectory = null, bool transcribe = false)
     {
         var python = Environment.GetEnvironmentVariable("DESKTOPMINA_PYTHON");
         if (String.IsNullOrWhiteSpace(python))
@@ -75,7 +75,8 @@ internal sealed class FrameworkChat : IDisposable
         var startInfo = new ProcessStartInfo
         {
             FileName = python,
-            Arguments = "-I -B -u \"" + Bridge + "\"" + (voiceDirectory == null ? "" : " --voice"),
+            Arguments = "-I -B -u \"" + Bridge + "\"" +
+                        (transcribe ? " --transcribe" : voiceDirectory == null ? "" : " --voice"),
             WorkingDirectory = ProjectRoot,
             UseShellExecute = false,
             CreateNoWindow = true,

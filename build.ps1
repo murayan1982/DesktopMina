@@ -39,6 +39,7 @@ $compilerArguments = @(
     '/reference:System.Windows.Forms.dll'
     '/reference:System.Drawing.dll'
     '/reference:System.Runtime.Serialization.dll'
+    (Join-Path $PSScriptRoot 'AssemblyInfo.cs')
     $source
     $offlineDemo
     $mascotPosition
@@ -52,6 +53,8 @@ $compilerArguments = @(
     $backlog
     $conversationStyle
     $replyTextAnimation
+    (Join-Path $PSScriptRoot 'WaveRecording.cs')
+    (Join-Path $PSScriptRoot 'VoiceTranscription.cs')
 )
 & $compiler @compilerArguments
 if ($LASTEXITCODE -ne 0) {

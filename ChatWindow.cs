@@ -1,10 +1,12 @@
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Screen = System.Windows.Forms.Screen;
 
 internal sealed class ChatWindow : Window
@@ -22,6 +24,12 @@ internal sealed class ChatWindow : Window
     private readonly TextBlock historyStatus;
     private readonly CheckBox autoPlay;
     private readonly Button openBacklog;
+    private readonly Button microphone;
+    private readonly Button cancelVoice;
+    private readonly TextBlock voiceInputStatus;
+    private readonly DispatcherTimer recordingLimit;
+    private WaveRecording recording;
+    private VoiceTranscription transcription;
     private BacklogWindow backlog;
     private Guid latestReplyId;
     private string latestReply;
@@ -73,6 +81,7 @@ internal sealed class ChatWindow : Window
         {
             MaxLength = 1000, Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(7, 4, 7, 4),
             VerticalContentAlignment = VerticalAlignment.Center, BorderBrush = ConversationStyle.Line, TabIndex = 4,
+            TextWrapping = TextWrapping.Wrap, MaxHeight = 54, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
         AutomationProperties.SetName(input, "ミナへのメッセージ");
         controls.Children.Add(input);
@@ -86,6 +95,25 @@ internal sealed class ChatWindow : Window
         messages.Children.Add(status);
         messages.Children.Add(audioStatus);
         messages.Children.Add(historyStatus);
+        if (!demo)
+        {
+            voiceInputStatus = ConversationStyle.StatusBlock();
+            messages.Children.Add(voiceInputStatus);
+
+            var voiceControls = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 5, 0, 0) };
+            microphone = ConversationStyle.Button("マイク録音（OpenAI）");
+            microphone.Click += UseMicrophone;
+            voiceControls.Children.Add(microphone);
+            cancelVoice = ConversationStyle.Button("キャンセル");
+            cancelVoice.Margin = new Thickness(7, 0, 0, 0);
+            cancelVoice.Visibility = Visibility.Collapsed;
+            cancelVoice.Click += delegate { CancelVoiceInput(); input.Focus(); };
+            voiceControls.Children.Add(cancelVoice);
+            messages.Children.Add(voiceControls);
+
+            recordingLimit = new DispatcherTimer { Interval = TimeSpan.FromSeconds(WaveRecording.LimitSeconds) };
+            recordingLimit.Tick += async delegate { await FinishRecordingAsync(); };
+        }
         DockPanel.SetDock(messages, Dock.Bottom);
         layout.Children.Add(messages);
 
@@ -144,7 +172,7 @@ internal sealed class ChatWindow : Window
 
         send.Click += SendMessage;
         send.IsEnabled = false;
-        input.TextChanged += delegate { send.IsEnabled = !sending && !String.IsNullOrWhiteSpace(input.Text); };
+        input.TextChanged += delegate { UpdateInputControls(); };
         Loaded += delegate { input.Focus(); };
     }
 
@@ -169,11 +197,11 @@ internal sealed class ChatWindow : Window
     private async void SendMessage(object sender, RoutedEventArgs e)
     {
         var message = input.Text.Trim();
-        if (closed || sending || message.Length == 0)
+        if (closed || sending || recording != null || transcription != null || message.Length == 0)
             return;
 
         sending = true;
-        send.IsEnabled = false;
+        UpdateInputControls();
         input.IsReadOnly = true;
         ConversationStyle.SetStatus(status, "返事を考え中…");
         NotifyExpressionStateChanged();
@@ -197,11 +225,116 @@ internal sealed class ChatWindow : Window
             input.Clear();
             SaveToHistory(turnId, true, result.Text);
         }
-        send.IsEnabled = !String.IsNullOrWhiteSpace(input.Text);
+        UpdateInputControls();
         NotifyExpressionStateChanged();
         input.Focus();
         if (result.Error == null && playback != null && autoPlay.IsChecked == true)
             await playback.PlayAsync(turnId, result.Text);
+    }
+
+    private void UpdateInputControls()
+    {
+        send.IsEnabled = !closed && !sending && recording == null && transcription == null &&
+                         !String.IsNullOrWhiteSpace(input.Text);
+        if (microphone == null)
+            return;
+
+        microphone.IsEnabled = !closed && !sending && transcription == null;
+        microphone.Content = recording == null ? "マイク録音（OpenAI）" : "停止して文字起こし";
+        cancelVoice.Visibility = recording != null || transcription != null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void UseMicrophone(object sender, RoutedEventArgs e)
+    {
+        if (closed || sending || transcription != null)
+            return;
+        if (recording != null)
+        {
+            await FinishRecordingAsync();
+            return;
+        }
+
+        try
+        {
+            recording = new WaveRecording();
+            recordingLimit.Start();
+            ConversationStyle.SetStatus(voiceInputStatus, "録音中… 停止または30秒経過で OpenAI に送信します。");
+        }
+        catch (InvalidOperationException)
+        {
+            ShowMicrophoneError();
+        }
+        UpdateInputControls();
+        input.Focus();
+    }
+
+    private async Task FinishRecordingAsync()
+    {
+        recordingLimit.Stop();
+        var capture = recording;
+        recording = null;
+        if (capture == null)
+            return;
+
+        byte[] wave;
+        try { using (capture) wave = capture.Stop(); }
+        catch (InvalidOperationException)
+        {
+            ShowMicrophoneError();
+            UpdateInputControls();
+            return;
+        }
+        if (wave == null)
+        {
+            ConversationStyle.SetStatus(voiceInputStatus, "音声を録音できませんでした。もう一度録音するか、手入力してください。", true);
+            UpdateInputControls();
+            return;
+        }
+        await TranscribeDraftAsync(wave);
+    }
+
+    private async Task TranscribeDraftAsync(byte[] wave)
+    {
+        var request = new VoiceTranscription();
+        transcription = request;
+        ConversationStyle.SetStatus(voiceInputStatus, "文字起こし中… 送信先は OpenAI です。");
+        UpdateInputControls();
+
+        var result = await request.RunAsync(wave);
+        if (closed || !ReferenceEquals(transcription, request))
+            return;
+        transcription = null;
+
+        if (result.Error == null)
+        {
+            input.Text = input.Text.Length == 0 ? result.Text : input.Text + Environment.NewLine + result.Text;
+            input.CaretIndex = input.Text.Length;
+            input.ScrollToEnd();
+        }
+        ConversationStyle.SetStatus(voiceInputStatus, result.Error, result.Error != null);
+        UpdateInputControls();
+    }
+
+    private void ShowMicrophoneError()
+    {
+        ConversationStyle.SetStatus(voiceInputStatus, "マイクを使えません。Windows のマイク設定を確認するか、手入力してください。", true);
+    }
+
+    private void CancelVoiceInput()
+    {
+        if (recordingLimit == null)
+            return;
+        recordingLimit.Stop();
+        var capture = recording;
+        var request = transcription;
+        recording = null;
+        transcription = null;
+        if (capture != null)
+            capture.Dispose();
+        if (request != null)
+            request.Dispose();
+        ConversationStyle.SetStatus(voiceInputStatus, null);
+        UpdateInputControls();
     }
 
     private void UpdatePlayback()
@@ -243,6 +376,7 @@ internal sealed class ChatWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         closed = true;
+        CancelVoiceInput();
         replyAnimation.Stop();
         if (playback != null)
             playback.Dispose();
