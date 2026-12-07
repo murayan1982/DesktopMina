@@ -145,4 +145,5 @@ internal sealed class ChatResult
 {
     public string Text { get; set; }
     public string Error { get; set; }
+    public string ErrorCode { get; set; }
 }

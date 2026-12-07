@@ -6,8 +6,8 @@ using System.Text;
 internal sealed class WaveRecording : IDisposable
 {
     internal const int LimitSeconds = 30;
-    private const int SampleRate = 16000;
-    private const int BytesPerSample = 2;
+    internal const int SampleRate = 16000;
+    internal const int BytesPerSample = 2;
     private const int BufferSize = SampleRate * BytesPerSample * LimitSeconds;
     private IntPtr device;
     private IntPtr buffer;
@@ -18,12 +18,7 @@ internal sealed class WaveRecording : IDisposable
     {
         try
         {
-            var format = new WaveFormat
-            {
-                FormatTag = 1, Channels = 1, SamplesPerSecond = SampleRate,
-                BytesPerSecond = SampleRate * BytesPerSample, BlockAlign = BytesPerSample, BitsPerSample = 16
-            };
-            Check(waveInOpen(out device, new UIntPtr(uint.MaxValue), ref format, IntPtr.Zero, IntPtr.Zero, 0));
+            OpenDevice(out device);
             buffer = Marshal.AllocHGlobal(BufferSize);
             header = Marshal.AllocHGlobal((int)HeaderSize);
             Marshal.StructureToPtr(new WaveHeader { Data = buffer, BufferLength = BufferSize }, header, false);
@@ -50,6 +45,11 @@ internal sealed class WaveRecording : IDisposable
 
         var samples = new byte[length];
         Marshal.Copy(buffer, samples, 0, length);
+        return EncodeWave(samples, length);
+    }
+
+    internal static byte[] EncodeWave(byte[] samples, int length)
+    {
         using (var wave = new MemoryStream(44 + length))
         using (var writer = new BinaryWriter(wave))
         {
@@ -65,7 +65,7 @@ internal sealed class WaveRecording : IDisposable
             writer.Write((ushort)16);
             writer.Write(Encoding.ASCII.GetBytes("data"));
             writer.Write(length);
-            writer.Write(samples);
+            writer.Write(samples, 0, length);
             return wave.ToArray();
         }
     }
@@ -94,7 +94,17 @@ internal sealed class WaveRecording : IDisposable
         }
     }
 
-    private static void Check(uint result)
+    internal static void OpenDevice(out IntPtr device)
+    {
+        var format = new WaveFormat
+        {
+            FormatTag = 1, Channels = 1, SamplesPerSecond = SampleRate,
+            BytesPerSecond = SampleRate * BytesPerSample, BlockAlign = BytesPerSample, BitsPerSample = 16
+        };
+        Check(waveInOpen(out device, new UIntPtr(uint.MaxValue), ref format, IntPtr.Zero, IntPtr.Zero, 0));
+    }
+
+    internal static void Check(uint result)
     {
         if (result != 0)
             throw new InvalidOperationException("The Windows microphone could not be used.");
@@ -109,7 +119,7 @@ internal sealed class WaveRecording : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct WaveHeader
+    internal struct WaveHeader
     {
         public IntPtr Data;
         public uint BufferLength, BytesRecorded;
@@ -119,13 +129,13 @@ internal sealed class WaveRecording : IDisposable
         public UIntPtr Reserved;
     }
 
-    private static readonly uint HeaderSize = (uint)Marshal.SizeOf(typeof(WaveHeader));
+    internal static readonly uint HeaderSize = (uint)Marshal.SizeOf(typeof(WaveHeader));
 
     [DllImport("winmm.dll")] private static extern uint waveInOpen(out IntPtr device, UIntPtr deviceId, ref WaveFormat format, IntPtr callback, IntPtr instance, uint flags);
-    [DllImport("winmm.dll")] private static extern uint waveInPrepareHeader(IntPtr device, IntPtr header, uint size);
-    [DllImport("winmm.dll")] private static extern uint waveInAddBuffer(IntPtr device, IntPtr header, uint size);
-    [DllImport("winmm.dll")] private static extern uint waveInStart(IntPtr device);
-    [DllImport("winmm.dll")] private static extern uint waveInReset(IntPtr device);
-    [DllImport("winmm.dll")] private static extern uint waveInUnprepareHeader(IntPtr device, IntPtr header, uint size);
-    [DllImport("winmm.dll")] private static extern uint waveInClose(IntPtr device);
+    [DllImport("winmm.dll")] internal static extern uint waveInPrepareHeader(IntPtr device, IntPtr header, uint size);
+    [DllImport("winmm.dll")] internal static extern uint waveInAddBuffer(IntPtr device, IntPtr header, uint size);
+    [DllImport("winmm.dll")] internal static extern uint waveInStart(IntPtr device);
+    [DllImport("winmm.dll")] internal static extern uint waveInReset(IntPtr device);
+    [DllImport("winmm.dll")] internal static extern uint waveInUnprepareHeader(IntPtr device, IntPtr header, uint size);
+    [DllImport("winmm.dll")] internal static extern uint waveInClose(IntPtr device);
 }

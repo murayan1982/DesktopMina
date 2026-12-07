@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
@@ -18,6 +19,7 @@ internal sealed class ChatWindow : Window
     private const double HorizontalMargin = 16;
     private const double InputRowHeight = 48;
     private const double SentVoiceMaxHeight = 61;
+    private const int SpeakerTailMilliseconds = 400;
 
     private readonly FrameworkChat conversation;
     private readonly ReplyPlayback playback;
@@ -48,6 +50,13 @@ internal sealed class ChatWindow : Window
     private readonly ScrollViewer voiceFlowView;
     private readonly TextBlock voiceFlowStatus;
     private readonly DispatcherTimer recordingLimit;
+    private readonly DispatcherTimer handsFreeTimer;
+    private readonly DockPanel handsFreeRow;
+    private readonly Button handsFreeButton;
+    private readonly Stopwatch speakerTail = new Stopwatch();
+    private HandsFreeCapture handsFreeCapture;
+    private bool handsFreeActive;
+    private bool wasPlayingAudio;
     private WaveRecording recording;
     private VoiceTranscription transcription;
     private BacklogWindow backlog;
@@ -68,6 +77,7 @@ internal sealed class ChatWindow : Window
 
     public bool IsWaitingForReply { get { return sending && !closed; } }
     public bool IsPlayingReply { get { return playback != null && playback.IsPlaying && !closed; } }
+    private bool UsesVoiceFlow { get { return pressToTalk || handsFreeActive; } }
     public int PlaybackVolume { set { if (playback != null) playback.VolumePercent = value; } }
 
     public ChatWindow() : this(new ChatHistory(Path.Combine(
@@ -210,10 +220,32 @@ internal sealed class ChatWindow : Window
             normalVoiceRow.Children.Insert(0, cancelVoice);
             messages.Children.Add(voiceControls);
 
+            handsFreeRow = new DockPanel { Height = 46, Margin = new Thickness(0, 3, 0, 0) };
+            handsFreeButton = ConversationStyle.Button("会話を開始");
+            handsFreeButton.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(handsFreeButton, Dock.Right);
+            handsFreeRow.Children.Add(handsFreeButton);
+            handsFreeRow.Children.Add(new TextBlock
+            {
+                Text = "OpenAIで文字起こしし、ミナに自動送信します。",
+                FontSize = 12, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 7, 0), Foreground = ConversationStyle.Muted
+            });
+            handsFreeButton.Click += ToggleHandsFree;
+            messages.Children.Add(handsFreeRow);
+            handsFreeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
+            handsFreeTimer.Tick += PollHandsFree;
+
             recordingLimit = new DispatcherTimer { Interval = TimeSpan.FromSeconds(WaveRecording.LimitSeconds) };
             recordingLimit.Tick += async delegate { await FinishRecordingAsync(); };
             PreviewKeyDown += delegate(object sender, KeyEventArgs e)
             {
+                if (e.Key == Key.Escape && handsFreeActive)
+                {
+                    EndHandsFree();
+                    e.Handled = true;
+                    return;
+                }
                 if (e.Key == Key.Escape && (recording != null || transcription != null))
                 {
                     CancelVoiceInput();
@@ -251,8 +283,13 @@ internal sealed class ChatWindow : Window
             };
             playback.Changed += delegate
             {
-                if (pressToTalk)
+                if (wasPlayingAudio && !playback.IsActive)
+                    speakerTail.Restart();
+                wasPlayingAudio = playback.IsActive;
+                if (UsesVoiceFlow)
                     voiceFlowError = playback.IsActive ? null : playback.Status;
+                if (handsFreeActive && !playback.IsActive && !String.IsNullOrEmpty(playback.Status))
+                    EndHandsFree();
                 UpdatePlayback();
                 NotifyExpressionStateChanged();
             };
@@ -338,6 +375,8 @@ internal sealed class ChatWindow : Window
             voiceModeView.Height = Math.Ceiling(voiceModeStatus.DesiredSize.Height);
             minimumHeight = VoiceHeightWithoutNotice + voiceModeView.Height;
         }
+        else if (handsFreeActive)
+            minimumHeight = VoiceHeightWithoutNotice + handsFreeRow.Height + handsFreeRow.Margin.Top;
 
         applyingHeight = true;
         try
@@ -345,7 +384,7 @@ internal sealed class ChatWindow : Window
             MinHeight = Math.Min(minimumHeight, workArea.Height);
             appliedHeight = Math.Min(minimumHeight + extraChatHeight, workArea.Height);
             Height = appliedHeight;
-            if (pressToTalk)
+            if (UsesVoiceFlow)
                 sentVoice.Height = Math.Max(30, SentVoiceMaxHeight - Math.Max(0, minimumHeight - Height));
         }
         finally { applyingHeight = false; }
@@ -353,12 +392,12 @@ internal sealed class ChatWindow : Window
 
     private async void SendMessage(object sender, RoutedEventArgs e)
     {
-        if (pressToTalk)
+        if (UsesVoiceFlow)
             return;
         await SendMessageAsync(input.Text.Trim(), false);
     }
 
-    private async Task SendMessageAsync(string message, bool fromVoice)
+    private async Task SendMessageAsync(string message, bool fromVoice, bool fromHandsFree = false)
     {
         if (closed || sending || recording != null || transcription != null || message.Length == 0)
             return;
@@ -382,9 +421,12 @@ internal sealed class ChatWindow : Window
             return;
 
         input.IsReadOnly = false;
-        ConversationStyle.SetStatus(status, result.Error, true);
+        var handsFreeFailure = fromHandsFree && handsFreeActive && result.Error != null;
+        ConversationStyle.SetStatus(status, handsFreeFailure ? null : result.Error, true);
         if (fromVoice)
             voiceFlowError = result.Error;
+        if (handsFreeFailure)
+            EndHandsFree(result.Error);
         Task voice = null;
         if (result.Error == null)
         {
@@ -396,7 +438,7 @@ internal sealed class ChatWindow : Window
             if (!fromVoice)
                 input.Clear();
             SaveToHistory(turnId, true, result.Text);
-            if (playback != null && autoPlay.IsChecked == true)
+            if (playback != null && autoPlay.IsChecked == true && (!fromHandsFree || handsFreeActive))
                 voice = playback.PlayAsync(turnId, result.Text);
         }
         sending = false;
@@ -410,18 +452,26 @@ internal sealed class ChatWindow : Window
 
     private void UpdateInputControls()
     {
-        send.IsEnabled = !pressToTalk && !closed && !sending && recording == null && transcription == null &&
+        send.IsEnabled = !UsesVoiceFlow && !closed && !sending && recording == null && transcription == null &&
                          !String.IsNullOrWhiteSpace(input.Text);
         if (microphone == null)
             return;
 
-        microphone.IsEnabled = !closed && !sending && transcription == null &&
+        microphone.IsEnabled = !handsFreeActive && !closed && !sending && transcription == null &&
                                (!pressToTalk || recording != null || !playback.IsActive);
         microphone.Content = pressToTalk ? "押して録音（OpenAI）" :
             recording == null ? "マイク録音（OpenAI）" : "停止して文字起こし";
-        voiceMode.IsEnabled = !closed && !sending;
-        cancelVoice.Visibility = recording != null || transcription != null ? Visibility.Visible : Visibility.Collapsed;
-        if (pressToTalk)
+        voiceMode.IsEnabled = !closed && (!sending || handsFreeActive);
+        cancelVoice.Visibility = !handsFreeActive && (recording != null || transcription != null) ?
+            Visibility.Visible : Visibility.Collapsed;
+        handsFreeButton.Content = handsFreeActive ? "会話を終了" : "会話を開始";
+        handsFreeButton.IsEnabled = !closed && (handsFreeActive ||
+            !pressToTalk && !sending && recording == null && transcription == null && !playback.IsActive);
+        handsFreeRow.Visibility = !pressToTalk && (handsFreeActive ||
+            !sending && recording == null && transcription == null) ? Visibility.Visible : Visibility.Collapsed;
+        if (!CanListenHandsFree())
+            StopHandsFreeCapture();
+        if (UsesVoiceFlow)
             UpdateVoiceFlowStatus();
     }
 
@@ -440,7 +490,9 @@ internal sealed class ChatWindow : Window
             text = String.IsNullOrEmpty(voiceFlowError) ? historyStatus.Text : voiceFlowError;
             error = !String.IsNullOrEmpty(text);
             if (!error)
-                text = "録音できます。";
+                text = !handsFreeActive ? "録音できます。" :
+                    handsFreeCapture == null ? "マイクを準備中…" :
+                    handsFreeCapture.IsSpeaking ? "発話を録音中…" : "発話を待っています…";
         }
         if (voiceFlowStatus.Text != text)
             voiceFlowView.ScrollToHome();
@@ -449,31 +501,115 @@ internal sealed class ChatWindow : Window
 
     private void ChangeVoiceMode(object sender, RoutedEventArgs e)
     {
+        if (handsFreeActive)
+            EndHandsFree();
         CancelVoiceInput();
         pressToTalk = voiceMode.IsChecked == true;
-        inputRow.Visibility = pressToTalk ? Visibility.Collapsed : Visibility.Visible;
-        if (pressToTalk)
-        {
-            normalVoiceRow.Children.Remove(cancelVoice);
-            voiceFlowRow.Children.Insert(0, cancelVoice);
-        }
-        else
-        {
-            voiceFlowRow.Children.Remove(cancelVoice);
-            normalVoiceRow.Children.Insert(0, cancelVoice);
-        }
-        reply.MinHeight = pressToTalk ? 80 : 90;
-        reply.Padding = new Thickness(12, pressToTalk ? 6 : 11, 12, pressToTalk ? 6 : 11);
         voiceFlowError = null;
-        normalMessages.Visibility = pressToTalk ? Visibility.Collapsed : Visibility.Visible;
-        pressToTalkMessages.Visibility = pressToTalk ? Visibility.Visible : Visibility.Collapsed;
-        sentVoicePanel.Visibility = !pressToTalk ? Visibility.Collapsed :
+        RefreshVoicePresentation();
+        if (!UsesVoiceFlow)
+            input.Focus();
+    }
+
+    private void RefreshVoicePresentation()
+    {
+        var voiceFlow = UsesVoiceFlow;
+        inputRow.Visibility = voiceFlow ? Visibility.Collapsed : Visibility.Visible;
+        var cancelRow = voiceFlow ? voiceFlowRow : normalVoiceRow;
+        var previousRow = (Panel)cancelVoice.Parent;
+        if (previousRow != cancelRow)
+        {
+            previousRow.Children.Remove(cancelVoice);
+            cancelRow.Children.Insert(0, cancelVoice);
+        }
+        reply.MinHeight = voiceFlow ? 80 : 90;
+        reply.Padding = new Thickness(12, voiceFlow ? 6 : 11, 12, voiceFlow ? 6 : 11);
+        normalMessages.Visibility = voiceFlow ? Visibility.Collapsed : Visibility.Visible;
+        pressToTalkMessages.Visibility = voiceFlow ? Visibility.Visible : Visibility.Collapsed;
+        voiceModeView.Visibility = pressToTalk ? Visibility.Visible : Visibility.Collapsed;
+        sentVoicePanel.Visibility = !voiceFlow ? Visibility.Collapsed :
             sentVoice.Text.Length != 0 ? Visibility.Visible : Visibility.Hidden;
         if (Owner != null)
             PlaceBeside(Owner);
-        if (!pressToTalk)
-            input.Focus();
         UpdateInputControls();
+    }
+
+    private void ToggleHandsFree(object sender, RoutedEventArgs e)
+    {
+        if (handsFreeActive)
+        {
+            EndHandsFree();
+            return;
+        }
+        if (!handsFreeButton.IsEnabled)
+            return;
+        CancelVoiceInput();
+        voiceFlowError = null;
+        handsFreeActive = true;
+        RefreshVoicePresentation();
+        handsFreeTimer.Start();
+    }
+
+    private void EndHandsFree(string error = null)
+    {
+        handsFreeActive = false;
+        handsFreeTimer.Stop();
+        StopHandsFreeCapture();
+        CancelVoiceInput();
+        if (error == null && playback.IsActive)
+            playback.Stop();
+        ConversationStyle.SetStatus(voiceInputStatus, error, error != null);
+        RefreshVoicePresentation();
+    }
+
+    private bool CanListenHandsFree()
+    {
+        return handsFreeActive && !closed && !sending && transcription == null && !playback.IsActive;
+    }
+
+    private void StopHandsFreeCapture()
+    {
+        var capture = handsFreeCapture;
+        handsFreeCapture = null;
+        if (capture != null)
+            capture.Dispose();
+    }
+
+    private async void PollHandsFree(object sender, EventArgs e)
+    {
+        // Reopen only after the speaker tail has passed; no microphone is open during this delay.
+        if (!CanListenHandsFree() ||
+            speakerTail.IsRunning && speakerTail.ElapsedMilliseconds < SpeakerTailMilliseconds)
+            return;
+
+        byte[] wave;
+        try
+        {
+            if (handsFreeCapture == null)
+            {
+                handsFreeCapture = new HandsFreeCapture();
+                UpdateVoiceFlowStatus();
+            }
+            var wasSpeaking = handsFreeCapture.IsSpeaking;
+            wave = handsFreeCapture.Poll();
+            if (wasSpeaking != handsFreeCapture.IsSpeaking)
+                UpdateVoiceFlowStatus();
+        }
+        catch (InvalidOperationException)
+        {
+            EndHandsFree("マイクを使えません。Windows のマイク設定を確認して会話を開始してください。");
+            return;
+        }
+        if (wave != null)
+            await FinishHandsFreeUtteranceAsync(wave);
+    }
+
+    private async Task FinishHandsFreeUtteranceAsync(byte[] wave)
+    {
+        if (!CanListenHandsFree())
+            return;
+        StopHandsFreeCapture();
+        await TranscribeAsync(wave, true);
     }
 
     private void BeginMouseHold(object sender, MouseButtonEventArgs e)
@@ -534,7 +670,7 @@ internal sealed class ChatWindow : Window
 
     private async void UseMicrophone(object sender, RoutedEventArgs e)
     {
-        if (pressToTalk || closed || sending || transcription != null)
+        if (UsesVoiceFlow || closed || sending || transcription != null)
             return;
         if (recording != null)
         {
@@ -591,11 +727,11 @@ internal sealed class ChatWindow : Window
         await TranscribeAsync(wave);
     }
 
-    private async Task TranscribeAsync(byte[] wave)
+    private async Task TranscribeAsync(byte[] wave, bool fromHandsFree = false)
     {
         var request = new VoiceTranscription();
         transcription = request;
-        ConversationStyle.SetStatus(voiceInputStatus, pressToTalk ?
+        ConversationStyle.SetStatus(voiceInputStatus, UsesVoiceFlow ?
             "文字起こし中…" : "文字起こし中… 送信先は OpenAI です。");
         UpdateInputControls();
 
@@ -604,12 +740,20 @@ internal sealed class ChatWindow : Window
             return;
         transcription = null;
 
-        ConversationStyle.SetStatus(voiceInputStatus, result.Error, result.Error != null);
-        if (pressToTalk)
-            voiceFlowError = result.Error;
-        if (pressToTalk && result.Error == null)
+        if (fromHandsFree && result.Error != null)
         {
-            await SendMessageAsync(result.Text, true);
+            if (result.ErrorCode != "empty_transcription")
+                EndHandsFree(result.Error);
+            else
+                UpdateInputControls();
+            return;
+        }
+        ConversationStyle.SetStatus(voiceInputStatus, result.Error, result.Error != null);
+        if (UsesVoiceFlow)
+            voiceFlowError = result.Error;
+        if (UsesVoiceFlow && result.Error == null)
+        {
+            await SendMessageAsync(result.Text, true, fromHandsFree);
             return;
         }
         if (result.Error == null)
@@ -693,6 +837,10 @@ internal sealed class ChatWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         closed = true;
+        handsFreeActive = false;
+        if (handsFreeTimer != null)
+            handsFreeTimer.Stop();
+        StopHandsFreeCapture();
         CancelVoiceInput();
         replyAnimation.Stop();
         if (playback != null)

@@ -62,7 +62,7 @@ internal sealed class VoiceTranscription : IDisposable
             case "timeout": message = "文字起こしが時間内に終わりませんでした。接続を確認してください。"; break;
             default: message = "文字起こしに失敗しました。OpenAI の設定と接続を確認するか、手入力してください。"; break;
         }
-        return new ChatResult { Error = message };
+        return new ChatResult { Error = message, ErrorCode = code };
     }
 
     public void Dispose()

@@ -54,6 +54,8 @@ $compilerArguments = @(
     $conversationStyle
     $replyTextAnimation
     (Join-Path $PSScriptRoot 'WaveRecording.cs')
+    (Join-Path $PSScriptRoot 'SpeechDetector.cs')
+    (Join-Path $PSScriptRoot 'HandsFreeCapture.cs')
     (Join-Path $PSScriptRoot 'VoiceTranscription.cs')
 )
 & $compiler @compilerArguments
