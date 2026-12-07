@@ -12,13 +12,17 @@ using Screen = System.Windows.Forms.Screen;
 
 internal sealed class ChatWindow : Window
 {
-    private const double NormalChatHeight = 370;
-    private const double PressToTalkChatHeight = 520;
-    private const double SentVoiceMaxHeight = 78;
+    private const double NormalChatHeight = 360;
+    // Fixed controls and the visible area for three lines in each message, excluding the notice.
+    private const double VoiceHeightWithoutNotice = 350;
+    private const double HorizontalMargin = 16;
+    private const double InputRowHeight = 48;
+    private const double SentVoiceMaxHeight = 61;
 
     private readonly FrameworkChat conversation;
     private readonly ReplyPlayback playback;
     private readonly ChatHistory history;
+    private readonly DockPanel inputRow;
     private readonly TextBox input;
     private readonly Button send;
     private readonly TextBox reply;
@@ -31,12 +35,15 @@ internal sealed class ChatWindow : Window
     private readonly Button openBacklog;
     private readonly Button microphone;
     private readonly Button cancelVoice;
+    private readonly DockPanel normalVoiceRow;
+    private readonly DockPanel voiceFlowRow;
     private readonly CheckBox voiceMode;
     private readonly StackPanel sentVoicePanel;
     private readonly TextBox sentVoice;
     private readonly StackPanel normalMessages;
     private readonly StackPanel pressToTalkMessages;
     private readonly TextBlock voiceModeStatus;
+    private readonly ScrollViewer voiceModeView;
     private readonly TextBlock voiceInputStatus;
     private readonly ScrollViewer voiceFlowView;
     private readonly TextBlock voiceFlowStatus;
@@ -52,6 +59,10 @@ internal sealed class ChatWindow : Window
     private bool holding;
     private bool holdingWithKeyboard;
     private string voiceFlowError;
+    private Rect workArea = Rect.Empty;
+    private double extraChatHeight;
+    private double appliedHeight = Double.NaN;
+    private bool applyingHeight;
 
     public event EventHandler ExpressionStateChanged;
 
@@ -72,13 +83,13 @@ internal sealed class ChatWindow : Window
         }
         Title = demo ? "ミナと話す（デモ）" : "ミナと話す";
         WindowStartupLocation = WindowStartupLocation.Manual;
-        ResizeMode = ResizeMode.NoResize;
+        ResizeMode = demo ? ResizeMode.NoResize : ResizeMode.CanResizeWithGrip;
         Topmost = true;
         Background = ConversationStyle.Paper;
         Foreground = ConversationStyle.Ink;
         FontSize = 13;
 
-        var layout = new DockPanel { Margin = new Thickness(16, 12, 16, 14) };
+        var layout = new DockPanel { Margin = demo ? new Thickness(16, 12, 16, 14) : new Thickness(HorizontalMargin, 8, HorizontalMargin, 8) };
         if (!demo)
         {
             sentVoicePanel = new StackPanel { Margin = new Thickness(0, 0, 0, 8), Visibility = Visibility.Collapsed };
@@ -92,7 +103,7 @@ internal sealed class ChatWindow : Window
                 IsReadOnly = true, Height = SentVoiceMaxHeight, TextWrapping = TextWrapping.Wrap,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Padding = new Thickness(8, 4, 8, 4), Foreground = ConversationStyle.Ink,
+                Padding = new Thickness(8, 3, 8, 3), Foreground = ConversationStyle.Ink,
                 Background = ConversationStyle.Surface, BorderBrush = ConversationStyle.Line,
             };
             AutomationProperties.SetName(sentVoice, "あなたが送信した発言");
@@ -102,18 +113,20 @@ internal sealed class ChatWindow : Window
         }
         var name = new TextBlock
         {
-            Text = "ミナ", FontSize = 18, FontWeight = FontWeights.SemiBold,
-            Foreground = ConversationStyle.Accent, Margin = new Thickness(0, 0, 0, 7),
+            Text = "ミナ", FontSize = demo ? 18 : 15, FontWeight = FontWeights.SemiBold,
+            Foreground = ConversationStyle.Accent, Margin = new Thickness(0, 0, 0, demo ? 7 : 4),
         };
         DockPanel.SetDock(name, Dock.Top);
         layout.Children.Add(name);
 
-        var controls = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
+        inputRow = new DockPanel { Margin = new Thickness(0, demo ? 10 : 6, 0, 0) };
+        if (!demo)
+            inputRow.Height = InputRowHeight - inputRow.Margin.Top;
         send = ConversationStyle.Button("送信", true);
         send.IsDefault = true;
         send.TabIndex = 5;
         DockPanel.SetDock(send, Dock.Right);
-        controls.Children.Add(send);
+        inputRow.Children.Add(send);
 
         input = new TextBox
         {
@@ -122,9 +135,9 @@ internal sealed class ChatWindow : Window
             TextWrapping = TextWrapping.Wrap, MaxHeight = 54, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
         AutomationProperties.SetName(input, "ミナへのメッセージ");
-        controls.Children.Add(input);
-        DockPanel.SetDock(controls, Dock.Bottom);
-        layout.Children.Add(controls);
+        inputRow.Children.Add(input);
+        DockPanel.SetDock(inputRow, Dock.Bottom);
+        layout.Children.Add(inputRow);
 
         var messages = new StackPanel();
         normalMessages = new StackPanel();
@@ -140,24 +153,30 @@ internal sealed class ChatWindow : Window
             pressToTalkMessages = new StackPanel { Visibility = Visibility.Collapsed };
             messages.Children.Add(pressToTalkMessages);
             voiceModeStatus = ConversationStyle.StatusBlock();
+            voiceModeStatus.Margin = new Thickness(0, 4, 0, 0);
             ConversationStyle.SetStatus(voiceModeStatus,
-                "離すとOpenAIで文字起こしし、ミナに自動送信します。録音は最長30秒です。");
-            pressToTalkMessages.Children.Add(new ScrollViewer
+                "離すとOpenAIで文字起こしし、ミナに自動送信（最長30秒）");
+            voiceModeView = new ScrollViewer
             {
-                Content = voiceModeStatus, Height = 40, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
-            });
-            voiceFlowStatus = ConversationStyle.StatusBlock();
-            voiceFlowView = new ScrollViewer
-            {
-                Content = voiceFlowStatus, Height = 44, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Content = voiceModeStatus, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
             };
-            pressToTalkMessages.Children.Add(voiceFlowView);
+            pressToTalkMessages.Children.Add(voiceModeView);
+            voiceFlowStatus = ConversationStyle.StatusBlock();
+            voiceFlowRow = new DockPanel { Height = 36 };
+            voiceFlowView = new ScrollViewer
+            {
+                Content = voiceFlowStatus, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+            };
+            voiceFlowRow.Children.Add(voiceFlowView);
+            pressToTalkMessages.Children.Add(voiceFlowRow);
             voiceInputStatus = ConversationStyle.StatusBlock();
-            normalMessages.Children.Add(voiceInputStatus);
+            normalVoiceRow = new DockPanel();
+            normalVoiceRow.Children.Add(voiceInputStatus);
+            normalMessages.Children.Add(normalVoiceRow);
 
-            var voiceControls = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 5, 0, 0) };
+            var voiceControls = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 0) };
             microphone = ConversationStyle.Button("マイク録音（OpenAI）");
             microphone.Click += UseMicrophone;
             microphone.PreviewMouseLeftButtonDown += BeginMouseHold;
@@ -184,9 +203,11 @@ internal sealed class ChatWindow : Window
             voiceControls.Children.Add(voiceMode);
             cancelVoice = ConversationStyle.Button("キャンセル");
             cancelVoice.Margin = new Thickness(7, 0, 0, 0);
+            cancelVoice.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(cancelVoice, Dock.Right);
             cancelVoice.Visibility = Visibility.Collapsed;
-            cancelVoice.Click += delegate { CancelVoiceInput(); input.Focus(); };
-            voiceControls.Children.Add(cancelVoice);
+            cancelVoice.Click += delegate { CancelVoiceInput(); (pressToTalk ? (Control)microphone : input).Focus(); };
+            normalVoiceRow.Children.Insert(0, cancelVoice);
             messages.Children.Add(voiceControls);
 
             recordingLimit = new DispatcherTimer { Interval = TimeSpan.FromSeconds(WaveRecording.LimitSeconds) };
@@ -203,7 +224,7 @@ internal sealed class ChatWindow : Window
         DockPanel.SetDock(messages, Dock.Bottom);
         layout.Children.Add(messages);
 
-        var options = new DockPanel { Margin = new Thickness(0, 8, 0, 0), LastChildFill = playback != null };
+        var options = new DockPanel { Margin = new Thickness(0, demo ? 8 : 4, 0, 0), LastChildFill = playback != null };
         openBacklog = ConversationStyle.Button("ログ");
         openBacklog.TabIndex = 3;
         openBacklog.Click += OpenBacklog;
@@ -263,27 +284,71 @@ internal sealed class ChatWindow : Window
         send.IsEnabled = false;
         input.TextChanged += delegate { UpdateInputControls(); };
         Loaded += delegate { input.Focus(); };
+        if (!demo)
+            SizeChanged += OnChatSizeChanged;
     }
 
     public void PlaceBeside(Window mascot)
     {
         var screen = Screen.FromHandle(new WindowInteropHelper(mascot).Handle).WorkingArea;
         var toDip = PresentationSource.FromVisual(mascot).CompositionTarget.TransformFromDevice;
-        var workArea = new Rect(toDip.Transform(new Point(screen.Left, screen.Top)),
-                                toDip.Transform(new Point(screen.Right, screen.Bottom)));
+        workArea = new Rect(toDip.Transform(new Point(screen.Left, screen.Top)),
+                            toDip.Transform(new Point(screen.Right, screen.Bottom)));
 
         const double gap = 8;
-        Width = Math.Min(420, workArea.Width);
-        var desiredHeight = pressToTalk ? PressToTalkChatHeight : conversation == null ? 260 : NormalChatHeight;
-        Height = Math.Min(desiredHeight, workArea.Height);
-        if (pressToTalk)
-            sentVoice.Height = Math.Max(30, SentVoiceMaxHeight - (PressToTalkChatHeight - Height));
+        if (conversation != null)
+            MinWidth = Math.Min(290, workArea.Width);
+        Width = Math.Min(Double.IsNaN(Width) ? 420 : Width, workArea.Width);
+        if (conversation == null)
+            Height = Math.Min(260, workArea.Height);
+        else
+            FitChatHeight(Width);
         var left = mascot.Left - Width - gap;
         if (left < workArea.Left)
             left = mascot.Left + mascot.ActualWidth + gap;
 
         Left = Math.Max(workArea.Left, Math.Min(left, workArea.Right - Width));
         Top = Math.Max(workArea.Top, Math.Min(mascot.Top, workArea.Bottom - Height));
+    }
+
+    private void OnChatSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (applyingHeight || workArea.IsEmpty)
+            return;
+        if (e.HeightChanged && Math.Abs(e.NewSize.Height - appliedHeight) >= 1)
+        {
+            extraChatHeight = Math.Max(0, extraChatHeight + e.NewSize.Height - appliedHeight);
+            appliedHeight = e.NewSize.Height;
+        }
+        if (e.WidthChanged)
+        {
+            FitChatHeight(e.NewSize.Width);
+            Top = Math.Max(workArea.Top, Math.Min(Top, workArea.Bottom - Height));
+        }
+    }
+
+    private void FitChatHeight(double width)
+    {
+        var minimumHeight = NormalChatHeight;
+        if (pressToTalk)
+        {
+            var frame = SystemParameters.WindowResizeBorderThickness;
+            var noticeWidth = Math.Max(1, width - frame.Left - frame.Right - 2 * HorizontalMargin);
+            voiceModeStatus.Measure(new Size(noticeWidth, Double.PositiveInfinity));
+            voiceModeView.Height = Math.Ceiling(voiceModeStatus.DesiredSize.Height);
+            minimumHeight = VoiceHeightWithoutNotice + voiceModeView.Height;
+        }
+
+        applyingHeight = true;
+        try
+        {
+            MinHeight = Math.Min(minimumHeight, workArea.Height);
+            appliedHeight = Math.Min(minimumHeight + extraChatHeight, workArea.Height);
+            Height = appliedHeight;
+            if (pressToTalk)
+                sentVoice.Height = Math.Max(30, SentVoiceMaxHeight - Math.Max(0, minimumHeight - Height));
+        }
+        finally { applyingHeight = false; }
     }
 
     private async void SendMessage(object sender, RoutedEventArgs e)
@@ -386,6 +451,19 @@ internal sealed class ChatWindow : Window
     {
         CancelVoiceInput();
         pressToTalk = voiceMode.IsChecked == true;
+        inputRow.Visibility = pressToTalk ? Visibility.Collapsed : Visibility.Visible;
+        if (pressToTalk)
+        {
+            normalVoiceRow.Children.Remove(cancelVoice);
+            voiceFlowRow.Children.Insert(0, cancelVoice);
+        }
+        else
+        {
+            voiceFlowRow.Children.Remove(cancelVoice);
+            normalVoiceRow.Children.Insert(0, cancelVoice);
+        }
+        reply.MinHeight = pressToTalk ? 80 : 90;
+        reply.Padding = new Thickness(12, pressToTalk ? 6 : 11, 12, pressToTalk ? 6 : 11);
         voiceFlowError = null;
         normalMessages.Visibility = pressToTalk ? Visibility.Collapsed : Visibility.Visible;
         pressToTalkMessages.Visibility = pressToTalk ? Visibility.Visible : Visibility.Collapsed;
@@ -393,6 +471,8 @@ internal sealed class ChatWindow : Window
             sentVoice.Text.Length != 0 ? Visibility.Visible : Visibility.Hidden;
         if (Owner != null)
             PlaceBeside(Owner);
+        if (!pressToTalk)
+            input.Focus();
         UpdateInputControls();
     }
 
@@ -474,7 +554,7 @@ internal sealed class ChatWindow : Window
             recording = new WaveRecording();
             recordingLimit.Start();
             ConversationStyle.SetStatus(voiceInputStatus, pressToTalk ?
-                "録音中… 離すと文字起こしします。Esc でキャンセルできます。" :
+                "録音中… Escでキャンセルできます。" :
                 "録音中… 停止または30秒経過で OpenAI に送信します。");
         }
         catch (InvalidOperationException)
@@ -515,7 +595,8 @@ internal sealed class ChatWindow : Window
     {
         var request = new VoiceTranscription();
         transcription = request;
-        ConversationStyle.SetStatus(voiceInputStatus, "文字起こし中… 送信先は OpenAI です。");
+        ConversationStyle.SetStatus(voiceInputStatus, pressToTalk ?
+            "文字起こし中…" : "文字起こし中… 送信先は OpenAI です。");
         UpdateInputControls();
 
         var result = await request.RunAsync(wave);
