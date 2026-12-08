@@ -20,6 +20,7 @@ internal sealed class ChatWindow : Window
     private const double InputRowHeight = 48;
     private const double SentVoiceMaxHeight = 61;
     private const int SpeakerTailMilliseconds = 400;
+    private const double HeadphoneBargeInHeight = 76;
 
     private readonly FrameworkChat conversation;
     private readonly ReplyPlayback playback;
@@ -53,9 +54,12 @@ internal sealed class ChatWindow : Window
     private readonly DispatcherTimer handsFreeTimer;
     private readonly DockPanel handsFreeRow;
     private readonly Button handsFreeButton;
+    private readonly CheckBox headphoneBargeIn;
+    private readonly StackPanel headphoneBargeInPanel;
     private readonly Stopwatch speakerTail = new Stopwatch();
     private HandsFreeCapture handsFreeCapture;
     private bool handsFreeActive;
+    private bool interruptingPlayback;
     private bool wasPlayingAudio;
     private WaveRecording recording;
     private VoiceTranscription transcription;
@@ -220,6 +224,21 @@ internal sealed class ChatWindow : Window
             normalVoiceRow.Children.Insert(0, cancelVoice);
             messages.Children.Add(voiceControls);
 
+            headphoneBargeInPanel = new StackPanel { Height = HeadphoneBargeInHeight, Visibility = Visibility.Collapsed };
+            headphoneBargeIn = new CheckBox
+            {
+                Content = "声で割り込む（ヘッドホン使用時）", Height = 24, IsChecked = false
+            };
+            headphoneBargeIn.Checked += delegate { UpdateInputControls(); };
+            headphoneBargeIn.Unchecked += delegate { UpdateInputControls(); };
+            headphoneBargeInPanel.Children.Add(headphoneBargeIn);
+            headphoneBargeInPanel.Children.Add(new TextBlock
+            {
+                Text = "スピーカー使用時はオフにしてください。\n読み上げを途中で止めるには「停止」を押してください。",
+                FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = ConversationStyle.Muted
+            });
+            messages.Children.Add(headphoneBargeInPanel);
+
             handsFreeRow = new DockPanel { Height = 46, Margin = new Thickness(0, 3, 0, 0) };
             handsFreeButton = ConversationStyle.Button("会話を開始");
             handsFreeButton.VerticalAlignment = VerticalAlignment.Center;
@@ -284,7 +303,15 @@ internal sealed class ChatWindow : Window
             playback.Changed += delegate
             {
                 if (wasPlayingAudio && !playback.IsActive)
-                    speakerTail.Restart();
+                {
+                    if (interruptingPlayback)
+                        speakerTail.Reset();
+                    else
+                    {
+                        StopHandsFreeCapture();
+                        speakerTail.Restart();
+                    }
+                }
                 wasPlayingAudio = playback.IsActive;
                 if (UsesVoiceFlow)
                     voiceFlowError = playback.IsActive ? null : playback.Status;
@@ -376,7 +403,7 @@ internal sealed class ChatWindow : Window
             minimumHeight = VoiceHeightWithoutNotice + voiceModeView.Height;
         }
         else if (handsFreeActive)
-            minimumHeight = VoiceHeightWithoutNotice + handsFreeRow.Height + handsFreeRow.Margin.Top;
+            minimumHeight = VoiceHeightWithoutNotice + handsFreeRow.Height + handsFreeRow.Margin.Top + HeadphoneBargeInHeight;
 
         applyingHeight = true;
         try
@@ -469,6 +496,7 @@ internal sealed class ChatWindow : Window
             !pressToTalk && !sending && recording == null && transcription == null && !playback.IsActive);
         handsFreeRow.Visibility = !pressToTalk && (handsFreeActive ||
             !sending && recording == null && transcription == null) ? Visibility.Visible : Visibility.Collapsed;
+        headphoneBargeInPanel.Visibility = handsFreeActive ? Visibility.Visible : Visibility.Collapsed;
         if (!CanListenHandsFree())
             StopHandsFreeCapture();
         if (UsesVoiceFlow)
@@ -555,6 +583,7 @@ internal sealed class ChatWindow : Window
         handsFreeActive = false;
         handsFreeTimer.Stop();
         StopHandsFreeCapture();
+        headphoneBargeIn.IsChecked = false;
         CancelVoiceInput();
         if (error == null && playback.IsActive)
             playback.Stop();
@@ -564,7 +593,8 @@ internal sealed class ChatWindow : Window
 
     private bool CanListenHandsFree()
     {
-        return handsFreeActive && !closed && !sending && transcription == null && !playback.IsActive;
+        return handsFreeActive && !closed && !sending && transcription == null &&
+            (!playback.IsActive || (playback.IsPlaying && headphoneBargeIn.IsChecked == true));
     }
 
     private void StopHandsFreeCapture()
@@ -577,9 +607,9 @@ internal sealed class ChatWindow : Window
 
     private async void PollHandsFree(object sender, EventArgs e)
     {
-        // Reopen only after the speaker tail has passed; no microphone is open during this delay.
+        // The speaker-tail delay applies when reopening after an ordinary stop.
         if (!CanListenHandsFree() ||
-            speakerTail.IsRunning && speakerTail.ElapsedMilliseconds < SpeakerTailMilliseconds)
+            !playback.IsPlaying && speakerTail.IsRunning && speakerTail.ElapsedMilliseconds < SpeakerTailMilliseconds)
             return;
 
         byte[] wave;
@@ -592,6 +622,12 @@ internal sealed class ChatWindow : Window
             }
             var wasSpeaking = handsFreeCapture.IsSpeaking;
             wave = handsFreeCapture.Poll();
+            if (playback.IsPlaying && (handsFreeCapture.IsSpeaking || wave != null))
+            {
+                interruptingPlayback = true;
+                try { playback.Stop(); }
+                finally { interruptingPlayback = false; }
+            }
             if (wasSpeaking != handsFreeCapture.IsSpeaking)
                 UpdateVoiceFlowStatus();
         }
@@ -606,7 +642,7 @@ internal sealed class ChatWindow : Window
 
     private async Task FinishHandsFreeUtteranceAsync(byte[] wave)
     {
-        if (!CanListenHandsFree())
+        if (!CanListenHandsFree() || playback.IsActive)
             return;
         StopHandsFreeCapture();
         await TranscribeAsync(wave, true);
