@@ -6,7 +6,7 @@ DesktopMinaは、Windowsのデスクトップにキャラクターの「ミナ�
 
 ## オフラインデモ
 
-1. [公開 Release v0.1.0-demo](https://github.com/murayan1982/DesktopMina/releases/tag/v0.1.0-demo) から `DesktopMina-Windows-demo-7ab231e.zip` をダウンロードします。
+1. [DesktopMina-Windows-v5.0.0-demo.zip](https://github.com/murayan1982/DesktopMina/releases/download/v5.0.0/DesktopMina-Windows-v5.0.0-demo.zip) をダウンロードします。API キーは不要です。
 2. ZIP を右クリックして「すべて展開」を選びます。
 3. 展開したフォルダーで `Start-Demo.cmd` をダブルクリックします。
 
